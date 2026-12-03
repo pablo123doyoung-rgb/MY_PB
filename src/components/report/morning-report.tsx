@@ -296,7 +296,7 @@ export function MorningReport() {
               <ul className="mt-3 space-y-1.5">
                 {b.risks.map((r, i) => (
                   <li key={i} className="flex gap-2 text-sm leading-relaxed text-fg-muted">
-                    <span className="shrink-0 font-semibold text-down">리스크</span>
+                    <span className="shrink-0 font-semibold text-fg">리스크</span>
                     {r}
                   </li>
                 ))}

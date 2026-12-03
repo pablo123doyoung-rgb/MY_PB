@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { LiveSymbolChart } from "@/components/common/tradingview";
+import { universeByTicker } from "@/lib/kr-universe";
 import { ChevronRight } from "lucide-react";
 import { stockService } from "@/lib/services";
 import { useAsync } from "@/hooks/use-async";
@@ -71,6 +72,18 @@ export function StockDetailView({ ticker }: { ticker: string }) {
           <ChevronRight className="size-3" />
           <span>{s.name}</span>
         </nav>
+        {universeByTicker.has(s.ticker) && (
+          <Link
+            href={`/pb/${s.ticker}/`}
+            className="mb-4 flex items-center justify-between gap-3 rounded-lg border border-line-strong bg-surface-2 px-4 py-3 hover:border-fg-subtle"
+          >
+            <span className="text-sm text-fg">
+              <span className="font-semibold">오늘 아침 PB 판단 보기</span>
+              <span className="ml-2 text-fg-muted">실제 공시·실적·뉴스로 매일 갱신됩니다. 이 화면의 시세·지표는 예시입니다.</span>
+            </span>
+            <ChevronRight className="size-4 shrink-0 text-fg-muted" aria-hidden />
+          </Link>
+        )}
         <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
