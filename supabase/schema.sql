@@ -112,3 +112,12 @@ alter table signals         enable row level security;
 alter table thought_cards   enable row level security;
 alter table briefings       enable row level security;
 alter table stock_verdicts  enable row level security;
+
+-- 서버 키(secret key = service_role)에만 테이블 권한 부여
+-- 최근 Supabase 프로젝트는 SQL로 만든 테이블에 Data API 권한을 자동으로 주지 않음.
+-- 공개 키(anon·authenticated)에는 권한을 주지 않음.
+grant usage on schema public to service_role;
+grant select, insert, update, delete on all tables in schema public to service_role;
+grant usage, select on all sequences in schema public to service_role;
+alter default privileges in schema public grant select, insert, update, delete on tables to service_role;
+alter default privileges in schema public grant usage, select on sequences to service_role;
