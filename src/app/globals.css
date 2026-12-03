@@ -1,0 +1,210 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ─────────────────────────────────────────────
+   MY PB design tokens
+   Ink navy + paper white, cobalt for interaction.
+   상승 = red, 하락 = blue (국내 표기 관례). 항상 ▲▼ 기호와 함께 사용.
+   ───────────────────────────────────────────── */
+:root {
+  --bg: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f4f6f9;
+  --surface-3: #eaeef4;
+  --line: #e2e7ee;
+  --line-strong: #c9d1dd;
+  --fg: #0e1a33;
+  --fg-muted: #4a5873;
+  --fg-subtle: #7a879c;
+  --navy: #0e1a33;
+  --navy-fg: #e8edf5;
+  --navy-muted: #8e9bb3;
+  --accent: #2448c4;
+  --accent-hover: #1c3aa3;
+  --accent-fg: #ffffff;
+  --accent-soft: #e9eefc;
+  --up: #d92d3a;
+  --up-soft: #fdecee;
+  --down: #1668e3;
+  --down-soft: #e8f0fd;
+  --flat: #6b778c;
+  --warn: #b7791f;
+  --warn-soft: #fdf4e3;
+  --ok: #1f8a5b;
+  --ok-soft: #e6f4ed;
+  --ring: #2448c4;
+  --chart-grid: #edf0f4;
+  --chart-1: #2448c4;
+  --chart-2: #0f9d8a;
+  --chart-3: #c2410c;
+  --chart-4: #7c3aed;
+}
+
+.dark {
+  --bg: #08111f;
+  --surface: #0d1829;
+  --surface-2: #122036;
+  --surface-3: #192a44;
+  --line: #1d2d47;
+  --line-strong: #2b3f60;
+  --fg: #e6ebf3;
+  --fg-muted: #a3b0c5;
+  --fg-subtle: #6f7f99;
+  --navy: #050c18;
+  --navy-fg: #e6ebf3;
+  --navy-muted: #7b8aa3;
+  --accent: #6d8ff5;
+  --accent-hover: #8aa6f8;
+  --accent-fg: #08111f;
+  --accent-soft: #17264a;
+  --up: #ff5c66;
+  --up-soft: #3a1720;
+  --down: #4d94ff;
+  --down-soft: #10264a;
+  --flat: #8a97ad;
+  --warn: #e0a345;
+  --warn-soft: #33270f;
+  --ok: #45c08a;
+  --ok-soft: #0f2e22;
+  --ring: #6d8ff5;
+  --chart-grid: #16243b;
+  --chart-1: #6d8ff5;
+  --chart-2: #2fc4ae;
+  --chart-3: #f08a4b;
+  --chart-4: #a78bfa;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-surface-3: var(--surface-3);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-fg: var(--fg);
+  --color-fg-muted: var(--fg-muted);
+  --color-fg-subtle: var(--fg-subtle);
+  --color-navy: var(--navy);
+  --color-navy-fg: var(--navy-fg);
+  --color-navy-muted: var(--navy-muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-soft: var(--accent-soft);
+  --color-up: var(--up);
+  --color-up-soft: var(--up-soft);
+  --color-down: var(--down);
+  --color-down-soft: var(--down-soft);
+  --color-flat: var(--flat);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
+  --color-ring: var(--ring);
+
+  --font-sans: var(--font-pretendard), "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  --font-num: var(--font-plex), var(--font-pretendard), system-ui, sans-serif;
+
+  --radius-sm: 3px;
+  --radius-md: 5px;
+  --radius-lg: 7px;
+
+  --text-2xs: 0.6875rem;
+  --text-2xs--line-height: 1rem;
+}
+
+@layer base {
+  * {
+    border-color: var(--line);
+  }
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-rendering: optimizeLegibility;
+  }
+  html,
+  body {
+    overflow-x: clip;
+  }
+  body {
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--font-sans);
+    font-feature-settings: "ss06";
+    letter-spacing: -0.005em;
+    word-break: keep-all;
+  }
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+  ::selection {
+    background: var(--accent-soft);
+  }
+}
+
+@utility num {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+@utility scrollbar-none {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@keyframes shimmer {
+  from { background-position: -200% 0; }
+  to { background-position: 200% 0; }
+}
+@keyframes tape {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+@keyframes caret {
+  50% { opacity: 0; }
+}
+
+.skeleton {
+  background: linear-gradient(90deg, var(--surface-2) 0%, var(--surface-3) 50%, var(--surface-2) 100%);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s linear infinite;
+}
+.tape-track {
+  animation: tape 70s linear infinite;
+}
+.tape-track:hover {
+  animation-play-state: paused;
+}
+.typing-caret::after {
+  content: "";
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  margin-left: 2px;
+  vertical-align: -2px;
+  background: var(--accent);
+  animation: caret 1s step-end infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tape-track,
+  .skeleton,
+  .typing-caret::after {
+    animation: none;
+  }
+}
+
+/* Recharts — 축과 그리드는 한 단계 물러서게 */
+.recharts-cartesian-axis-tick-value {
+  font-family: var(--font-num);
+  font-size: 11px;
+  fill: var(--fg-subtle);
+}
+.recharts-tooltip-cursor {
+  stroke: var(--line-strong);
+}
