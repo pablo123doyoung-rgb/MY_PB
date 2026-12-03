@@ -1,0 +1,384 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowLeft, ArrowRight, ExternalLink, Search } from "lucide-react";
+import { useAsync } from "@/hooks/use-async";
+import { cn, fmtDate } from "@/lib/utils";
+import { EmptyState, ErrorState, Panel } from "@/components/common/primitives";
+import { SkeletonLines } from "@/components/ui/skeleton";
+import { PrivateQuote } from "./private-quote";
+
+export type Position = "accumulate" | "hold" | "reduce";
+export const POSITION_LABEL: Record<Position, string> = { accumulate: "비중 확대 관점", hold: "보유·관망", reduce: "비중 축소 관점" };
+const POSITION_SHORT: Record<Position, string> = { accumulate: "확대", hold: "관망", reduce: "축소" };
+const CONF_LABEL = { high: "근거 충분", medium: "근거 보통", low: "근거 부족" } as const;
+
+interface StockRow {
+  ticker: string;
+  name: string;
+  sector: string;
+  position: Position;
+  previous: Position | null;
+  headline: string;
+  confidence: keyof typeof CONF_LABEL;
+  date: string;
+}
+interface Sector {
+  sector: string;
+  position: Position;
+  headline: string;
+  comment: string;
+  drivers: string[];
+  risks: string[];
+  leaders: string[];
+  date: string;
+}
+
+async function getJson<T>(url: string): Promise<T> {
+  const r = await fetch(url, { cache: "no-store" });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r.json();
+}
+
+export function PositionBadge({ p, size = "sm", className }: { p: Position; size?: "sm" | "lg"; className?: string }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center rounded-md font-semibold",
+        size === "lg" ? "px-3 py-1.5 text-[15px]" : "px-1.5 py-0.5 text-2xs",
+        p === "accumulate" ? "bg-up-soft text-up" : p === "reduce" ? "bg-down-soft text-down" : "bg-surface-2 text-fg-muted",
+        className,
+      )}
+    >
+      {size === "lg" ? POSITION_LABEL[p] : POSITION_SHORT[p]}
+    </span>
+  );
+}
+
+function Change({ prev, now }: { prev: Position | null; now: Position }) {
+  if (!prev || prev === now) return null;
+  return (
+    <span className="inline-flex items-center gap-0.5 text-2xs text-fg-subtle">
+      {POSITION_SHORT[prev]}
+      <ArrowRight className="size-3" aria-hidden />
+      <span className="font-semibold text-fg">{POSITION_SHORT[now]}</span>
+    </span>
+  );
+}
+
+/* ═══════════ 목록 ═══════════ */
+
+export function PBList() {
+  const { data, loading, error, reload } = useAsync(() => getJson<{ stocks: StockRow[]; sectors: Sector[] }>("/api/live/pb"), []);
+  const [q, setQ] = useState("");
+  const [only, setOnly] = useState<Position | "all" | "changed">("all");
+  useEffect(() => {
+    const sec = new URLSearchParams(window.location.search).get("sector");
+    if (sec) setQ(sec); // 리포트의 섹터 줄에서 들어온 경우
+  }, []);
+
+  const grouped = useMemo(() => {
+    if (!data) return [];
+    const kw = q.trim().toLowerCase();
+    const filtered = data.stocks.filter(
+      (s) =>
+        (!kw || s.name.toLowerCase().includes(kw) || s.ticker.includes(kw) || s.sector.toLowerCase().includes(kw)) &&
+        (only === "all" || (only === "changed" ? s.previous && s.previous !== s.position : s.position === only)),
+    );
+    const order = Array.from(new Set([...data.sectors.map((s) => s.sector), ...data.stocks.map((s) => s.sector)]));
+    return order
+      .map((sec) => ({ sector: data.sectors.find((s) => s.sector === sec) ?? null, name: sec, stocks: filtered.filter((s) => s.sector === sec) }))
+      .filter((g) => g.stocks.length || (!kw && only === "all" && g.sector));
+  }, [data, q, only]);
+
+  if (error) return <ErrorState error={error} onRetry={reload} />;
+  if (loading || !data) return <SkeletonLines lines={10} />;
+  if (!data.stocks.length)
+    return <EmptyState title="아직 생성된 PB 포지션이 없습니다" description="매일 아침 06시대에 공시·실적·뉴스·매크로를 바탕으로 새로 판단합니다." />;
+
+  const count = (p: Position) => data.stocks.filter((s) => s.position === p).length;
+  const changed = data.stocks.filter((s) => s.previous && s.previous !== s.position).length;
+  const date = data.stocks[0]?.date;
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+        <div className="flex flex-wrap gap-1.5" role="group" aria-label="포지션 필터">
+          {(
+            [
+              ["all", `전체 ${data.stocks.length}`],
+              ["accumulate", `비중 확대 ${count("accumulate")}`],
+              ["hold", `보유·관망 ${count("hold")}`],
+              ["reduce", `비중 축소 ${count("reduce")}`],
+              ["changed", `오늘 바뀜 ${changed}`],
+            ] as const
+          ).map(([k, l]) => (
+            <button
+              key={k}
+              onClick={() => setOnly(k)}
+              aria-pressed={only === k}
+              className={cn("rounded-full border px-3 py-1.5 text-xs", only === k ? "border-accent bg-accent/10 font-semibold text-accent" : "border-line text-fg-muted hover:border-line-strong")}
+            >
+              {l}
+            </button>
+          ))}
+        </div>
+        <label className="relative block md:w-64">
+          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" aria-hidden />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="종목·섹터 검색" className="h-9 w-full rounded-md border border-line-strong bg-surface pl-8 pr-3 text-sm" aria-label="종목·섹터 검색" />
+        </label>
+      </div>
+      {date && <p className="text-2xs text-fg-subtle">{fmtDate(date)} 아침 기준 · 매일 06시대 갱신</p>}
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        {grouped.map((g) => (
+          <section key={g.name} className="min-w-0 rounded-lg border border-line bg-surface" aria-label={g.name}>
+            <header className="border-b border-line px-4 py-3">
+              <div className="flex items-center gap-2">
+                <h2 className="text-[15px] font-semibold text-fg">{g.name}</h2>
+                {g.sector && <PositionBadge p={g.sector.position} />}
+              </div>
+              {g.sector && (
+                <>
+                  <p className="mt-1.5 text-[13px] font-medium text-fg">{g.sector.headline}</p>
+                  <p className="mt-1 text-[12.5px] leading-relaxed text-fg-muted">{g.sector.comment}</p>
+                </>
+              )}
+            </header>
+            <ul className="divide-y divide-line">
+              {g.stocks.map((s) => (
+                <li key={s.ticker}>
+                  <Link href={`/pb/${s.ticker}`} className="flex items-start gap-3 px-4 py-2.5 hover:bg-surface-2">
+                    <div className="w-[7.5rem] shrink-0">
+                      <p className="truncate text-[13.5px] font-semibold text-fg">{s.name}</p>
+                      <p className="num text-2xs text-fg-subtle">{s.ticker}</p>
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <PositionBadge p={s.position} />
+                        <Change prev={s.previous} now={s.position} />
+                      </div>
+                      <p className="mt-0.5 line-clamp-2 text-[12.5px] leading-snug text-fg-muted">{s.headline}</p>
+                    </div>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </section>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════ 상세 ═══════════ */
+
+interface Fin {
+  period: string;
+  basis: string;
+  revenueQ: number | null;
+  revenueYoY: number | null;
+  opQ: number | null;
+  opYoY: number | null;
+  opMargin: number | null;
+  netQ: number | null;
+  revenueCum: number | null;
+  opCum: number | null;
+  opCumYoY: number | null;
+  debtRatio: number | null;
+}
+interface Detail {
+  meta: { ticker: string; name: string; sector: string } | null;
+  latest: {
+    date: string;
+    position: Position;
+    previous: Position | null;
+    headline: string;
+    reasons: { kind: string; text: string }[];
+    risks: string[];
+    checkpoints: string[];
+    invalidation: string;
+    confidence: keyof typeof CONF_LABEL;
+  } | null;
+  history: { date: string; position: Position; headline: string }[];
+  fin: Fin | null;
+  filings: { title: string; filed_at: string; url: string | null }[];
+  news: { headline: string; comment: string; impact: string; url: string | null; picked_at: string }[];
+  sector: Sector | null;
+}
+
+const won = (v: number | null) => (v === null ? "–" : `${v.toLocaleString("ko-KR")}억`);
+const pctTxt = (v: number | null) => (v === null ? "–" : `${v > 0 ? "+" : ""}${v}%`);
+
+export function PBDetail({ ticker }: { ticker: string }) {
+  const { data, loading, error, reload } = useAsync(() => getJson<Detail>(`/api/live/pb/${ticker}`), [ticker]);
+  if (error) return <ErrorState error={error} onRetry={reload} />;
+  if (loading || !data) return <SkeletonLines lines={12} />;
+  const { meta, latest: l, fin } = data;
+
+  return (
+    <div className="space-y-5">
+      <Link href="/pb" className="inline-flex items-center gap-1 text-xs text-fg-muted hover:text-fg">
+        <ArrowLeft className="size-3.5" aria-hidden /> 종목 PB 목록
+      </Link>
+
+      <section className="rounded-lg border border-line bg-surface p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <p className="text-xs text-fg-subtle">
+              {meta?.sector} · <span className="num">{ticker}</span>
+            </p>
+            <h1 className="mt-0.5 text-2xl font-bold tracking-[-0.02em] text-fg">{meta?.name ?? ticker}</h1>
+            <PrivateQuote ticker={ticker} />
+          </div>
+          {l && (
+            <div className="text-right">
+              <PositionBadge p={l.position} size="lg" />
+              <p className="mt-1.5 text-2xs text-fg-subtle">
+                {fmtDate(l.date)} 아침 · {CONF_LABEL[l.confidence]}
+                {l.previous && l.previous !== l.position && <> · 이전 {POSITION_LABEL[l.previous]}</>}
+              </p>
+            </div>
+          )}
+        </div>
+        {l ? (
+          <p className="mt-4 text-[17px] font-semibold leading-snug text-fg">{l.headline}</p>
+        ) : (
+          <p className="mt-4 text-sm text-fg-muted">아직 이 종목의 PB 판단이 없습니다. 매일 아침 06시대에 생성됩니다.</p>
+        )}
+      </section>
+
+      {l && (
+        <div className="grid gap-4 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+          <Panel title="판단 근거" en="Why">
+            <ol className="space-y-3">
+              {l.reasons.map((r, i) => (
+                <li key={i} className="flex gap-3">
+                  <span className="mt-0.5 shrink-0 rounded-sm bg-accent/10 px-1.5 py-0.5 text-2xs font-semibold text-accent">{r.kind}</span>
+                  <p className="text-[13.5px] leading-relaxed text-fg">{r.text}</p>
+                </li>
+              ))}
+            </ol>
+          </Panel>
+          <div className="space-y-4">
+            <Panel title="리스크" en="Risks">
+              <ul className="list-disc space-y-1 pl-4 text-[13px] text-fg-muted">
+                {l.risks.map((r, i) => (
+                  <li key={i}>{r}</li>
+                ))}
+              </ul>
+            </Panel>
+            <Panel title="다음에 확인할 것" en="Checkpoints">
+              <ul className="list-disc space-y-1 pl-4 text-[13px] text-fg-muted">
+                {l.checkpoints.map((r, i) => (
+                  <li key={i}>{r}</li>
+                ))}
+              </ul>
+              {l.invalidation && (
+                <p className="mt-3 rounded-md bg-surface-2 p-2.5 text-[12.5px] leading-relaxed text-fg-muted">
+                  <b className="text-fg">판단이 바뀌는 조건</b> · {l.invalidation}
+                </p>
+              )}
+            </Panel>
+          </div>
+        </div>
+      )}
+
+      {fin && (
+        <Panel title="최근 실적" en={`${fin.period} · ${fin.basis}`}>
+          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-md bg-line text-center sm:grid-cols-4">
+            {[
+              ["분기 매출", won(fin.revenueQ), `전년 같은 분기 ${pctTxt(fin.revenueYoY)}`],
+              ["분기 영업이익", won(fin.opQ), `전년 같은 분기 ${pctTxt(fin.opYoY)}`],
+              ["영업이익률", fin.opMargin === null ? "–" : `${fin.opMargin}%`, `분기 순이익 ${won(fin.netQ)}`],
+              ["부채비율", fin.debtRatio === null ? "–" : `${fin.debtRatio}%`, `누적 영업이익 ${pctTxt(fin.opCumYoY)}`],
+            ].map(([k, v, s]) => (
+              <div key={k} className="bg-surface px-3 py-3">
+                <p className="text-2xs text-fg-subtle">{k}</p>
+                <p className="num mt-1 text-[17px] font-semibold text-fg">{v}</p>
+                <p className="num mt-0.5 text-2xs text-fg-muted">{s}</p>
+              </div>
+            ))}
+          </div>
+          <p className="mt-2 text-2xs text-fg-subtle">출처: 금융감독원 전자공시 정기보고서 주요계정</p>
+        </Panel>
+      )}
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        {data.sector && (
+          <Panel title={`${data.sector.sector} 섹터 관점`} en="Sector">
+            <div className="flex items-center gap-2">
+              <PositionBadge p={data.sector.position} />
+              <p className="text-[13.5px] font-medium text-fg">{data.sector.headline}</p>
+            </div>
+            <p className="mt-2 text-[13px] leading-relaxed text-fg-muted">{data.sector.comment}</p>
+            {data.sector.drivers.length > 0 && (
+              <ul className="mt-2 list-disc space-y-0.5 pl-4 text-[12.5px] text-fg-muted">
+                {data.sector.drivers.map((d, i) => (
+                  <li key={i}>{d}</li>
+                ))}
+              </ul>
+            )}
+          </Panel>
+        )}
+        <Panel title="관련 뉴스 PB 코멘트" en="News">
+          {data.news.length ? (
+            <ul className="space-y-3">
+              {data.news.map((n, i) => (
+                <li key={i}>
+                  <p className="text-[13px] font-medium text-fg">{n.headline}</p>
+                  <p className="mt-0.5 text-[12.5px] leading-relaxed text-fg-muted">{n.comment}</p>
+                  {n.url && (
+                    <a href={n.url} target="_blank" rel="noreferrer" className="mt-0.5 inline-flex items-center gap-1 text-2xs text-accent hover:underline">
+                      원문 <ExternalLink className="size-3" />
+                    </a>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-[13px] text-fg-muted">최근 7일 안에 이 종목을 다룬 주요 기사가 없습니다.</p>
+          )}
+        </Panel>
+      </div>
+
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Panel title="최근 공시" en="Filings">
+          {data.filings.length ? (
+            <ul className="divide-y divide-line">
+              {data.filings.map((f, i) => (
+                <li key={i} className="flex items-baseline justify-between gap-3 py-2">
+                  {f.url ? (
+                    <a href={f.url} target="_blank" rel="noreferrer" className="text-[13px] text-fg hover:text-accent">
+                      {f.title}
+                    </a>
+                  ) : (
+                    <span className="text-[13px] text-fg">{f.title}</span>
+                  )}
+                  <span className="num shrink-0 text-2xs text-fg-subtle">{String(f.filed_at).slice(0, 10)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="text-[13px] text-fg-muted">최근 수집된 공시가 없습니다.</p>
+          )}
+        </Panel>
+        <Panel title="포지션 이력" en="History">
+          <ul className="divide-y divide-line">
+            {data.history.map((h, i) => (
+              <li key={i} className="flex items-start gap-3 py-2">
+                <span className="num w-20 shrink-0 text-2xs text-fg-subtle">{h.date}</span>
+                <PositionBadge p={h.position} />
+                <p className="min-w-0 text-[12.5px] text-fg-muted">{h.headline}</p>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      </div>
+      <p className="text-2xs leading-relaxed text-fg-subtle">
+        PB 포지션은 공개 데이터(공시·실적·뉴스·매크로)를 바탕으로 AI가 매일 작성한 참고 의견입니다. 개인의 투자 성향·자금 상황을 고려한 권유가 아니며 수익을 보장하지 않습니다.
+      </p>
+    </div>
+  );
+}

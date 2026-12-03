@@ -17,6 +17,8 @@ export const LIVE_SERIES: {
   decimals: number;
   bp?: boolean; // 금리류: 변화를 bp로 표시
 }[] = [
+  { id: "kospi", source: "ecos", series: "KOSPI", name: "코스피", nameEn: "KOSPI (close)", category: "index", country: "KR", decimals: 2 },
+  { id: "kosdaq", source: "ecos", series: "KOSDAQ", name: "코스닥", nameEn: "KOSDAQ (close)", category: "index", country: "KR", decimals: 2 },
   { id: "usdkrw", source: "ecos", series: "KRW_USD", name: "원·달러", nameEn: "USD/KRW", category: "fx", country: "KR", decimals: 2 },
   { id: "us10y", source: "fred", series: "DGS10", name: "미 10년물", nameEn: "US 10Y", category: "rate", country: "US", unit: "%", decimals: 2, bp: true },
   { id: "us2y", source: "fred", series: "DGS2", name: "미 2년물", nameEn: "US 2Y", category: "rate", country: "US", unit: "%", decimals: 2, bp: true },
@@ -55,6 +57,7 @@ export async function loadObservations(days = 120): Promise<Obs[]> {
     const { data, error } = await c
       .from("observations")
       .select("source,series_id,observed_on,value")
+      .in("source", ["fred", "ecos", "eia"])
       .gte("observed_on", since)
       .order("observed_on", { ascending: true })
       .range(from, from + 999);
@@ -70,7 +73,7 @@ function seriesOf(obs: Obs[], source: string, series: string) {
 }
 
 /** 첫 화면 표시 순서 */
-const HOME_ORDER = ["usdkrw", "us10y", "us2y", "us2s10s", "krus10y", "fedfunds", "bokrate", "kr3y", "kr10y", "wti", "brent", "usdbroad"];
+const HOME_ORDER = ["kospi", "kosdaq", "usdkrw", "us10y", "us2y", "us2s10s", "krus10y", "fedfunds", "bokrate", "kr3y", "kr10y", "wti", "brent", "usdbroad"];
 
 export function buildIndicators(obs: Obs[]): Indicator[] {
   const out: Indicator[] = [];

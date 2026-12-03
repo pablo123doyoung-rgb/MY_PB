@@ -5,6 +5,7 @@ import { db } from "./db";
 import { env } from "./env";
 import { llmJson } from "./llm";
 import { buildMacroFacts, loadObservations } from "./market-data";
+import { loadKrMarket } from "./kr-data";
 
 /* ───────── 저장 형식 ───────── */
 
@@ -42,7 +43,14 @@ async function gatherInputs(date: string) {
   const c = db();
   if (!c) throw new Error("Supabase 미설정");
   const obs = await loadObservations(420);
-  const macro = buildMacroFacts(obs);
+  const macro: Record<string, unknown>[] = buildMacroFacts(obs);
+  // 국내 수급: 코스피 외국인 순매수(억원)·거래대금(억원)
+  const kr = await loadKrMarket().catch(() => null);
+  if (kr?.foreignNet) {
+    macro.push({ id: "obs:KOSPI_FOREIGN", name: "코스피 외국인 순매수(억원)", date: kr.date, value: kr.foreignNet.last, sum5d: kr.foreignNet.sum5d, streakDays: kr.foreignNet.streak });
+  }
+  if (kr?.tradingValue) macro.push({ id: "obs:KOSPI_VALUE", name: "코스피 거래대금(억원)", date: kr.date, value: kr.tradingValue.last });
+  if (kr) macro.push({ id: "obs:KOSPI_TREND", name: "코스피 등락률(%)", date: kr.date, d1: kr.kospi.chg1d, d5: kr.kospi.chg5d, d20: kr.kospi.chg20d });
 
   const since2d = new Date(Date.now() - 2 * 86_400_000).toISOString();
   const since36h = new Date(Date.now() - 36 * 3600_000).toISOString();
