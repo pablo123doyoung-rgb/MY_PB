@@ -1,0 +1,216 @@
+import { KR_SECTORS, type UniverseStock } from "@/lib/kr-universe";
+import { db } from "./db";
+import { notify } from "./generate";
+import { loadFinancials, loadKrMarket, loadUniverse, type FinSummary } from "./kr-data";
+import { llmJson } from "./llm";
+import { buildMacroFacts, loadObservations } from "./market-data";
+
+/**
+ * 매일 아침: 섹터별로 묶어 종목마다 PB 포지션(비중 확대 관점 / 보유·관망 / 비중 축소 관점)과 근거를 만든다.
+ * 재료: DART 분기 재무, 최근 공시, AI가 고른 뉴스·PB 코멘트, 국내 지수·수급, 매크로 지표 (모두 공개 데이터).
+ * 개인 모드 시세(KIS)는 공개 판단에 섞지 않는다.
+ */
+
+export type Position = "accumulate" | "hold" | "reduce";
+export const POSITION_LABEL: Record<Position, string> = { accumulate: "비중 확대 관점", hold: "보유·관망", reduce: "비중 축소 관점" };
+
+export interface StockPB {
+  date: string;
+  ticker: string;
+  name: string;
+  sector: string;
+  position: Position;
+  headline: string;
+  reasons: { kind: string; text: string }[];
+  risks: string[];
+  checkpoints: string[];
+  invalidation: string;
+  confidence: "high" | "medium" | "low";
+  fin: FinSummary | null;
+  model: string;
+}
+
+export interface SectorPB {
+  date: string;
+  sector: string;
+  position: Position;
+  headline: string;
+  comment: string;
+  drivers: string[];
+  risks: string[];
+  leaders: string[];
+  model: string;
+}
+
+type Raw = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const strs = (v: unknown, n: number) => (Array.isArray(v) ? v.map(str).filter(Boolean).slice(0, n) : []);
+const pos = (v: unknown): Position => (v === "accumulate" || v === "reduce" ? v : "hold");
+const BANNED = ["무조건", "수익 보장", "보장합니다", "사세요", "파세요", "매수하세요", "매도하세요", "지금 사", "지금 팔", "목표주가"];
+
+const SYSTEM = `당신은 개인투자자를 위한 PB "MY PB"의 섹터 담당 애널리스트입니다.
+한 섹터의 종목들을 같은 기준으로 비교해, 오늘 아침 기준 PB 포지션과 근거를 씁니다.
+
+[포지션]
+- accumulate(비중 확대 관점): 실적·수주 흐름이 좋아지고, 매크로·업황 바람도 우호적이며, 뚜렷한 악재가 없을 때
+- hold(보유·관망): 좋고 나쁜 신호가 섞였거나, 확인할 이벤트를 기다려야 할 때 (근거가 약하면 기본값)
+- reduce(비중 축소 관점): 실적 악화가 숫자로 확인되거나, 증자·규제·소송 같은 구조적 악재가 생겼을 때
+- 한 섹터 안에서도 종목별로 다르게 판단합니다. 같은 섹터라는 이유로 모두 같은 포지션을 주지 않습니다.
+
+[근거 쓰는 법]
+- reasons는 2~4개. kind는 실적 / 공시 / 뉴스 / 매크로 / 수급 중 하나. 실적 근거에는 입력의 재무 숫자(억원, %)를 그대로 인용합니다.
+- 입력에 없는 숫자(주가, 목표가, PER 등)는 쓰지 않습니다. 재무가 없으면 실적 근거를 쓰지 않습니다.
+- 뉴스는 이미 요약된 PB 코멘트이므로 사실을 과장하지 않습니다.
+- risks 1~2개, checkpoints 1~2개(다음에 확인할 지표·이벤트), invalidation 한 문장(이 판단이 틀리는 조건).
+- headline은 30자 안팎 한 줄 결론. 매수·매도 지시, 단정, 수익 보장 표현 금지. 조건형으로 씁니다.
+- confidence: 근거가 숫자와 사건으로 받쳐지면 high, 일부만이면 medium, 재료가 거의 없으면 low.
+
+[섹터]
+- sector.position은 섹터 전체에 대한 관점, headline 한 줄, comment 2~3문장(업황·매크로·돈의 흐름), drivers 2~3개, risks 1~2개, leaders(이 섹터에서 지금 가장 주목할 종목 코드 1~3개).
+
+[출력: JSON 하나]
+{ "sector": { "position": "accumulate|hold|reduce", "headline": "", "comment": "", "drivers": [""], "risks": [""], "leaders": ["종목코드"] },
+  "stocks": [ { "ticker": "", "position": "accumulate|hold|reduce", "headline": "", "reasons": [{ "kind": "실적|공시|뉴스|매크로|수급", "text": "" }], "risks": [""], "checkpoints": [""], "invalidation": "", "confidence": "high|medium|low" } ] }`;
+
+function numbersIn(text: string) {
+  return (text.match(/[-+]?\d[\d,]*(?:\.\d+)?/g) ?? []).map((t) => Math.abs(Number(t.replace(/,/g, "")))).filter(Number.isFinite);
+}
+function checker(input: string) {
+  const pool = numbersIn(input);
+  return (t: string) =>
+    (t.match(/[-+]?\d[\d,]*(?:\.\d+)?/g) ?? []).some((raw) => {
+      const x = Math.abs(Number(raw.replace(/,/g, "")));
+      if (!Number.isFinite(x)) return false;
+      if (Number.isInteger(x) && !raw.includes(".") && (x <= 31 || (x >= 1990 && x <= 2100))) return false;
+      const tol = Math.max(0.11, x * 0.006);
+      return !pool.some((p) => Math.abs(p - x) <= tol);
+    });
+}
+
+export function kstToday() {
+  return new Date(Date.now() + 9 * 3600_000).toISOString().slice(0, 10);
+}
+
+async function sectorInputs(stocks: UniverseStock[], fins: Map<string, FinSummary>) {
+  const c = db()!;
+  const tickers = stocks.map((s) => s.ticker);
+  const [{ data: filings }, { data: picks }] = await Promise.all([
+    c.from("filings").select("ticker,title,filed_at").in("ticker", tickers).gte("filed_at", new Date(Date.now() - 14 * 86_400_000).toISOString()).order("filed_at", { ascending: false }).limit(200),
+    c.from("news_picks").select("headline,comment,tickers,impact,picked_at").gte("picked_at", new Date(Date.now() - 3 * 86_400_000).toISOString()).order("picked_at", { ascending: false }).limit(150),
+  ]);
+  const names = stocks.map((s) => s.name);
+  const relevant = (picks ?? []).filter((p) => (p.tickers as string[]).some((t) => tickers.includes(t)) || names.some((n) => p.headline.includes(n)));
+  return stocks.map((s) => ({
+    ticker: s.ticker,
+    name: s.name,
+    fin: fins.get(s.ticker) ?? null,
+    filings: (filings ?? []).filter((f) => f.ticker === s.ticker).slice(0, 6).map((f) => `${String(f.filed_at).slice(0, 10)} ${f.title}`),
+    news: relevant.filter((p) => (p.tickers as string[]).includes(s.ticker) || p.headline.includes(s.name)).slice(0, 4).map((p) => `${p.headline} — ${p.comment}`),
+  }));
+}
+
+export async function runStockPB(opts: { sectors?: string[] } = {}) {
+  const c = db();
+  if (!c) throw new Error("Supabase 미설정");
+  const date = kstToday();
+  const universe = await loadUniverse();
+  const fins = await loadFinancials(universe.map((s) => s.ticker));
+  const market = await loadKrMarket();
+  const macro = buildMacroFacts(await loadObservations(60)).filter((f) => ["obs:usdkrw", "obs:us10y", "obs:kr3y", "obs:wti", "obs:us2s10s", "obs:bokrate", "obs:fedfunds"].includes(String(f.id)));
+  const { data: sectorPicks } = await c.from("news_picks").select("headline,comment,category").gte("picked_at", new Date(Date.now() - 2 * 86_400_000).toISOString()).order("picked_at", { ascending: false }).limit(40);
+
+  // 직전 포지션 (변화 표시용)
+  const { data: prevRows } = await c.from("stock_verdicts").select("ticker,action,created_at").lt("created_at", `${date}T00:00:00+09:00`).gte("created_at", new Date(Date.now() - 10 * 86_400_000).toISOString()).order("created_at", { ascending: false }).limit(2000);
+  const prevOf = new Map<string, string>();
+  for (const r of prevRows ?? []) if (!prevOf.has(r.ticker)) prevOf.set(r.ticker, r.action);
+
+  const results = { sectors: 0, stocks: 0, failed: [] as string[], model: "" };
+  const sectors = (opts.sectors?.length ? opts.sectors : KR_SECTORS).filter((s) => universe.some((u) => u.sector === s));
+
+  for (const sector of sectors) {
+    const stocks = universe.filter((u) => u.sector === sector);
+    try {
+      const items = await sectorInputs(stocks, fins);
+      const user = `기준일: ${date}
+[섹터] ${sector}
+
+[국내 시장 — 한국은행 일별]
+${JSON.stringify(market ? { date: market.date, kospi: market.kospi, kosdaq: market.kosdaq, foreignNet억원: market.foreignNet } : "없음")}
+
+[매크로]
+${JSON.stringify(macro)}
+
+[시장 전체 주요 뉴스 PB 코멘트 — 최근 이틀]
+${(sectorPicks ?? []).slice(0, 20).map((p) => `- ${p.headline} — ${p.comment}`).join("\n")}
+
+[종목별 재료] (재무 금액 단위: 억원, YoY는 전년 같은 분기 대비 %)
+${JSON.stringify(items.map(({ ticker, name, fin, filings, news }) => ({ ticker, name, 재무: fin, 최근공시: filings, 관련뉴스: news })))}`;
+
+      const { data: raw, model } = await llmJson<Raw>("fast", SYSTEM, user);
+      results.model = model;
+      const bad = checker(user);
+      const now = new Date().toISOString();
+
+      const rows: Record<string, unknown>[] = [];
+      for (const st of Array.isArray(raw.stocks) ? raw.stocks : []) {
+        const meta = stocks.find((s) => s.ticker === str(st.ticker));
+        if (!meta) continue;
+        const reasons = (Array.isArray(st.reasons) ? st.reasons : [])
+          .map((r: Raw) => ({ kind: str(r.kind) || "근거", text: str(r.text) }))
+          .filter((r: { text: string }) => r.text && !bad(r.text))
+          .slice(0, 4);
+        const headline = str(st.headline);
+        const all = [headline, ...reasons.map((r: { text: string }) => r.text), ...strs(st.risks, 2), str(st.invalidation)].join(" ");
+        if (!headline || reasons.length === 0 || BANNED.some((b) => all.includes(b))) continue;
+        const p: StockPB = {
+          date,
+          ticker: meta.ticker,
+          name: meta.name,
+          sector,
+          position: pos(st.position),
+          headline,
+          reasons,
+          risks: strs(st.risks, 2),
+          checkpoints: strs(st.checkpoints, 2),
+          invalidation: str(st.invalidation),
+          confidence: st.confidence === "high" || st.confidence === "low" ? st.confidence : "medium",
+          fin: fins.get(meta.ticker) ?? null,
+          model,
+        };
+        rows.push({ ticker: p.ticker, action: p.position, previous: prevOf.get(p.ticker) ?? null, reason: p.headline, invalidation: p.invalidation || null, detail: p, created_at: now });
+      }
+
+      const sec = (raw.sector ?? {}) as Raw;
+      if (str(sec.headline)) {
+        const sp: SectorPB = {
+          date,
+          sector,
+          position: pos(sec.position),
+          headline: str(sec.headline),
+          comment: str(sec.comment),
+          drivers: strs(sec.drivers, 3),
+          risks: strs(sec.risks, 2),
+          leaders: strs(sec.leaders, 3).filter((t) => stocks.some((s) => s.ticker === t)),
+          model,
+        };
+        if (!BANNED.some((b) => `${sp.headline} ${sp.comment}`.includes(b))) {
+          rows.push({ ticker: `SECTOR:${sector}`, action: sp.position, previous: prevOf.get(`SECTOR:${sector}`) ?? null, reason: sp.headline, invalidation: null, detail: sp, created_at: now });
+          results.sectors++;
+        }
+      }
+
+      // 같은 날 다시 돌리면 덮어쓰기
+      const tickers = rows.map((r) => r.ticker as string);
+      if (tickers.length) {
+        await c.from("stock_verdicts").delete().in("ticker", tickers).gte("created_at", `${date}T00:00:00+09:00`);
+        const { error } = await c.from("stock_verdicts").insert(rows);
+        if (error) throw new Error(error.message);
+      }
+      results.stocks += rows.filter((r) => !(r.ticker as string).startsWith("SECTOR:")).length;
+    } catch (e) {
+      results.failed.push(`${sector}: ${(e as Error).message.slice(0, 120)}`);
+    }
+  }
+  if (results.failed.length) await notify(`[MY PB] 종목 PB 생성 일부 실패 (${results.failed.length}개 섹터): ${results.failed.slice(0, 3).join(" / ")}`);
+  return results;
+}

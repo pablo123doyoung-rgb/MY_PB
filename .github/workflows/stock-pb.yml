@@ -1,0 +1,34 @@
+name: Stock PB positions
+
+# 매일 한국 시간 06:20 (수집 05시대, 뉴스 펄스 이후) 섹터·종목별 PB 포지션 생성
+on:
+  schedule:
+    - cron: "20 21 * * *"
+  workflow_dispatch:
+    inputs:
+      sectors:
+        description: "특정 섹터만 (공백 구분, 비우면 전체)"
+        required: false
+        default: ""
+
+jobs:
+  pb:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsx scripts/stock-pb.ts $SECTORS
+        env:
+          SECTORS: ${{ github.event.inputs.sectors }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          NEWS_LLM: ${{ vars.NEWS_LLM }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ALERT_CHAT_ID: ${{ secrets.TELEGRAM_ALERT_CHAT_ID }}
