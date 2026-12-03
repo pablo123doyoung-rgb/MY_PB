@@ -45,7 +45,14 @@ export const eia: Collector = {
       p.set("sort[0][direction]", "desc");
       p.set("length", "1000");
       try {
-        const data = await getJson<EiaResponse>(`https://api.eia.gov/v2/${q.route}/data/?${p}`);
+        // EIA는 응답이 느릴 때가 있어 60초까지 기다리고 한 번 재시도
+        let data: EiaResponse;
+        try {
+          data = await getJson<EiaResponse>(`https://api.eia.gov/v2/${q.route}/data/?${p}`, undefined, 60_000);
+        } catch {
+          await new Promise((r) => setTimeout(r, 3_000));
+          data = await getJson<EiaResponse>(`https://api.eia.gov/v2/${q.route}/data/?${p}`, undefined, 60_000);
+        }
         const list = data.response?.data;
         if (!list) throw new Error(data.error ?? "응답 형식 오류");
         for (const r of list) {
