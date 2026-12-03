@@ -1,4 +1,4 @@
-export type JobName = "fred" | "ecos" | "eia" | "dart" | "edgar";
+export type JobName = "fred" | "ecos" | "eia" | "dart" | "edgar" | "news";
 
 export interface CollectResult {
   rows: number;

@@ -4,7 +4,7 @@ import { runCollectors } from "@/lib/server/collectors";
 import type { JobName } from "@/lib/server/collectors/types";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 300; // Hobby 최대 300초
 
 /**
  * 매일 새벽 Vercel Cron이 호출 (vercel.json).
@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
     .map((s) => s.trim())
     .filter(Boolean) as JobName[];
   // EDGAR는 SEC가 Vercel 서버를 막아서 GitHub Actions(.github/workflows/collect-edgar.yml)에서 실행
-  const only: JobName[] = requested.length ? requested : ["fred", "eia", "ecos", "dart"];
+  const only: JobName[] = requested.length ? requested : ["fred", "eia", "ecos", "dart", "news"];
 
   try {
     const reports = await runCollectors(only);

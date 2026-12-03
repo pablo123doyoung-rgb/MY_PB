@@ -121,3 +121,22 @@ grant select, insert, update, delete on all tables in schema public to service_r
 grant usage, select on all sequences in schema public to service_role;
 alter default privileges in schema public grant select, insert, update, delete on tables to service_role;
 alter default privileges in schema public grant usage, select on sequences to service_role;
+create table if not exists news_items (
+  id            bigint generated always as identity primary key,
+  source        text        not null,             -- fed, gdelt 등
+  external_id   text        not null,             -- 원문 주소
+  title         text        not null,
+  url           text,
+  publisher     text,                             -- 매체·기관 도메인 (내부용)
+  lang          text,
+  topic         text,                             -- market, chips, macro, korea, fed_press, fed_speech
+  published_at  timestamptz not null,
+  meta          jsonb       not null default '{}'::jsonb,
+  collected_at  timestamptz not null default now(),
+  unique (source, external_id)
+);
+create index if not exists news_items_published on news_items (published_at desc);
+
+alter table news_items enable row level security;
+grant select, insert, update, delete on news_items to service_role;
+grant usage, select on all sequences in schema public to service_role;

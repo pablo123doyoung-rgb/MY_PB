@@ -5,9 +5,10 @@ import { ecos } from "./ecos";
 import { edgar } from "./edgar";
 import { eia } from "./eia";
 import { fred } from "./fred";
+import { news } from "./news";
 import type { Collector, JobName } from "./types";
 
-export const COLLECTORS: Collector[] = [fred, eia, ecos, dart, edgar];
+export const COLLECTORS: Collector[] = [fred, eia, ecos, dart, news, edgar];
 
 export interface JobReport {
   job: JobName;
