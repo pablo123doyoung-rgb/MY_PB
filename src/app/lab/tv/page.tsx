@@ -18,8 +18,9 @@ export default function TvLab() {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!ref.current) return;
-    ref.current.innerHTML = "";
+    ref.current.innerHTML = '<div class="tradingview-widget-container__widget"></div>';
     const s = document.createElement("script");
+    s.type = "text/javascript";
     s.src = "https://s3.tradingview.com/external-embedding/embed-widget-market-quotes.js";
     s.async = true;
     s.innerHTML = JSON.stringify({ width: "100%", height: 520, symbolsGroups: [{ name: "시험", symbols: SYMBOLS.map((x) => ({ name: x.proName, displayName: x.title })) }], colorTheme: "light", isTransparent: false, locale: "kr" });
