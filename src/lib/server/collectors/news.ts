@@ -176,13 +176,13 @@ async function fetchGdeltFiles(): Promise<{ rows: NewsRow[]; warnings: string[] 
     const m = latest.match(/(\d{14})\.(translation\.)?gkg\.csv\.zip$/);
     if (!m) continue;
     const t = m[1];
-    const prevTs = new Date(Date.UTC(+t.slice(0, 4), +t.slice(4, 6) - 1, +t.slice(6, 8), +t.slice(8, 10), +t.slice(10, 12)) - 15 * 60_000)
-      .toISOString()
-      .replace(/[-:T]/g, "")
-      .slice(0, 12) + "00";
-    for (const url of [latest, latest.replace(t, prevTs)]) {
+    // 최근 1시간치(15분 파일 4개)
+    const base = Date.UTC(+t.slice(0, 4), +t.slice(4, 6) - 1, +t.slice(6, 8), +t.slice(8, 10), +t.slice(10, 12));
+    const stamps = [0, 1, 2, 3].map((k) => new Date(base - k * 15 * 60_000).toISOString().replace(/[-:T]/g, "").slice(0, 12) + "00");
+    for (const url of stamps.map((st) => latest!.replace(t, st))) {
       try {
         const res = await fetch(url, { signal: AbortSignal.timeout(60_000), cache: "no-store" });
+        if (res.status === 404) continue; // 아직 안 올라왔거나 빈 구간
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const files = unzipSync(new Uint8Array(await res.arrayBuffer()));
         const csv = new TextDecoder("utf-8").decode(Object.values(files)[0]);
@@ -214,7 +214,7 @@ async function fetchGdeltFiles(): Promise<{ rows: NewsRow[]; warnings: string[] 
       }
     }
   }
-  return { rows: rows.slice(0, 300), warnings };
+  return { rows: rows.slice(0, 400), warnings };
 }
 
 export const news: Collector = {
