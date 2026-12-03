@@ -52,7 +52,23 @@ async function corpCodes(): Promise<Map<string, { corp: string; name: string }>>
       if (m?.corp_code && !cached.has(r.series_id)) cached.set(r.series_id, { corp: m.corp_code, name: m.dart_name ?? "" });
     }
     if (KR_UNIVERSE.every((s) => cached.has(s.ticker))) return cached;
+    try {
+      return await downloadCorpCodes();
+    } catch (e) {
+      // 고유번호 파일이 느리거나 막히면: 이미 받은 공시(list.json)에 들어 있던 고유번호로 대신
+      const { data: f } = await c.from("filings").select("ticker,company,meta").eq("source", "dart").not("ticker", "is", null).limit(5000);
+      for (const r of f ?? []) {
+        const m = r.meta as { corp_code?: string } | null;
+        if (r.ticker && m?.corp_code && !cached.has(r.ticker)) cached.set(r.ticker, { corp: m.corp_code, name: r.company });
+      }
+      if (cached.size >= 20) return cached;
+      throw e;
+    }
   }
+  return downloadCorpCodes();
+}
+
+async function downloadCorpCodes(): Promise<Map<string, { corp: string; name: string }>> {
   const res = await fetch(`https://opendart.fss.or.kr/api/corpCode.xml?crtfc_key=${encodeURIComponent(env.dart!)}`, { signal: AbortSignal.timeout(200_000), cache: "no-store" });
   if (!res.ok) throw new Error(`corpCode HTTP ${res.status}`);
   const files = unzipSync(new Uint8Array(await res.arrayBuffer()));
