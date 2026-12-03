@@ -12,8 +12,18 @@ function read(name: string): string | undefined {
   return v && v.trim() ? v.trim() : undefined;
 }
 
+/** "https://xxx.supabase.co/rest/v1/" 처럼 경로가 붙어 들어와도 주소 앞부분만 사용 */
+function origin(v: string | undefined): string | undefined {
+  if (!v) return undefined;
+  try {
+    return new URL(v).origin;
+  } catch {
+    return v;
+  }
+}
+
 export const env = {
-  supabaseUrl: read("SUPABASE_URL"),
+  supabaseUrl: origin(read("SUPABASE_URL")),
   // 새 키 체계(sb_secret_) 우선, 예전 이름도 허용
   supabaseSecret: read("SUPABASE_SECRET_KEY") ?? read("SUPABASE_SERVICE_ROLE_KEY"),
   fred: read("FRED_API_KEY"),
