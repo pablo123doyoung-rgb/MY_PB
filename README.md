@@ -110,3 +110,20 @@ API 키에는 `NEXT_PUBLIC_` 접두사를 붙이지 않습니다. 브라우저�
 
 회원가입·로그인, 본인 인증, 계좌 연동, 주문·매매, 자산 자동 수집, 결제·구독(무료 서비스), 자동매매·투자일임, 실제 백엔드·외부 API 연동.
 PB 판단은 개인 상황을 고려한 권유가 아닌 일반 의견이며, 수익 보장 표현을 쓰지 않습니다.
+
+## 실데이터 수집 (1차: 무료 API)
+
+| 수집기 | 필요한 환경변수 | 저장 테이블 |
+| --- | --- | --- |
+| FRED (미국 금리·물가·달러) | `FRED_API_KEY` | `observations` |
+| EIA (유가·원유재고) | `EIA_API_KEY` | `observations` |
+| 한국은행 ECOS (기준금리·환율·국고채) | `ECOS_API_KEY` | `observations` |
+| Open DART (국내 공시) | `OPEN_DART_API_KEY` | `filings` |
+| SEC EDGAR (미국 공시) | `SEC_CONTACT_EMAIL` | `filings` |
+
+- 공통: `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `CRON_SECRET` (Vercel 환경변수에만 저장)
+- DB 구조: `supabase/schema.sql`을 Supabase SQL Editor에서 실행
+- 예약 실행: `vercel.json` → 매일 UTC 20시(한국 05시대) `/api/cron/collect`
+- 수동 실행: Vercel → Settings → Cron Jobs → Run
+- 상태 확인: 배포 주소의 `/api/status` (키 값은 노출하지 않고 설정 여부만 표시)
+- 키가 없는 수집기는 건너뛰고(`skipped`), 일부 실패는 `partial`, 전체 실패는 `failed`로 `collector_runs`에 기록
