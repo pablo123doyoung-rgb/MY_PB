@@ -10,13 +10,12 @@ function key() {
   return k;
 }
 
-let cachedModel: string | null = null;
+let cachedModels: string[] | null = null;
 
-/** 사용 가능한 모델 중 최신 Flash(경량 아님)를 고름. GEMINI_MODEL로 직접 지정 가능 */
-export async function pickModel(): Promise<string> {
-  const forced = process.env.GEMINI_MODEL?.trim();
-  if (forced) return forced.replace(/^models\//, "");
-  if (cachedModel) return cachedModel;
+/** 사용 가능한 모델을 선호 순서로 (최신 Flash 우선). GEMINI_MODEL로 1순위 지정 가능 */
+export async function rankModels(): Promise<string[]> {
+  const forced = process.env.GEMINI_MODEL?.trim().replace(/^models\//, "");
+  if (cachedModels) return forced ? [forced, ...cachedModels.filter((m) => m !== forced)] : cachedModels;
   const res = await fetch(`${BASE}/models?pageSize=200`, {
     headers: { "x-goog-api-key": key() },
     signal: AbortSignal.timeout(15_000),
@@ -37,14 +36,50 @@ export async function pickModel(): Promise<string> {
     if (/pro/.test(n)) s -= 30; // 무료 등급 한도가 작아 Flash 우선
     return s;
   };
-  const best = usable.filter((n) => n.startsWith("gemini-")).sort((a, b) => score(b) - score(a))[0];
-  if (!best) throw new Error("사용 가능한 Gemini 모델을 찾지 못했습니다.");
-  cachedModel = best;
-  return best;
+  // 너무 낮은 점수(이미지·음성 전용 등)는 제외하고 상위 4개까지
+  const ranked = usable
+    .filter((n) => n.startsWith("gemini-"))
+    .map((n) => ({ n, s: score(n) }))
+    .filter((x) => x.s > 0)
+    .sort((a, b) => b.s - a.s)
+    .map((x) => x.n)
+    .slice(0, 4);
+  // 경량(lite) Flash는 최후 대안으로
+  const lite = usable.filter((n) => /^gemini-[\d.]+-flash-lite$/.test(n)).sort().reverse()[0];
+  if (lite) ranked.push(lite);
+  if (!ranked.length) throw new Error("사용 가능한 Gemini 모델을 찾지 못했습니다.");
+  cachedModels = ranked;
+  return forced ? [forced, ...ranked.filter((m) => m !== forced)] : ranked;
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * 붐빔(503)·한도(429)일 때: 같은 모델로 잠시 뒤 재시도 → 다음 모델로 전환.
+ * 전체 시간은 Vercel 300초 제한 안에서 끝나도록 제한.
+ */
 export async function generateJson<T>(system: string, user: string, opts?: { temperature?: number }): Promise<{ data: T; model: string }> {
-  const model = await pickModel();
+  const models = await rankModels();
+  const started = Date.now();
+  const errors: string[] = [];
+  for (const model of models) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (Date.now() - started > 200_000) break;
+      try {
+        return await callOnce<T>(model, system, user, opts);
+      } catch (e) {
+        const msg = (e as Error).message;
+        errors.push(msg.slice(0, 160));
+        const retryable = /HTTP (429|500|502|503|504)|시간|timeout|aborted/i.test(msg);
+        if (!retryable) break; // 형식 오류 등은 다음 모델로
+        if (attempt === 0) await sleep(8_000);
+      }
+    }
+  }
+  throw new Error(`Gemini 생성 실패 — 모든 모델이 응답하지 않았습니다. 잠시 뒤 다시 시도하세요. (${errors.slice(-2).join(" / ")})`);
+}
+
+async function callOnce<T>(model: string, system: string, user: string, opts?: { temperature?: number }): Promise<{ data: T; model: string }> {
   const res = await fetch(`${BASE}/models/${model}:generateContent`, {
     method: "POST",
     headers: { "x-goog-api-key": key(), "Content-Type": "application/json" },
@@ -53,7 +88,7 @@ export async function generateJson<T>(system: string, user: string, opts?: { tem
       contents: [{ role: "user", parts: [{ text: user }] }],
       generationConfig: { responseMimeType: "application/json", temperature: opts?.temperature ?? 0.4, maxOutputTokens: 16_000 },
     }),
-    signal: AbortSignal.timeout(240_000),
+    signal: AbortSignal.timeout(150_000),
     cache: "no-store",
   });
   if (!res.ok) throw new Error(`Gemini 생성 실패 (${model}): HTTP ${res.status} ${(await res.text()).slice(0, 300)}`);
