@@ -90,7 +90,7 @@ export const edgar: Collector = {
   missing: () => (env.secEmail ? null : "SEC_CONTACT_EMAIL 없음"),
   async run() {
     // SEC 권장 형식: "이름(서비스명) 연락이메일"
-    const ua = `MYPB Briefing ${env.secEmail}`;
+    const ua = `MYPB Doyoung Kim ${env.secEmail}`;
     const tickers = STOCKS.filter((s) => s.country === "US").map((s) => s.ticker);
     const rows: FilingRow[] = [];
     const warnings: string[] = [];
@@ -132,7 +132,7 @@ export const edgar: Collector = {
       } catch (e) {
         warnings.push(`${t}: ${(e as Error).message}`);
       }
-      await sleep(150); // 초당 10건 제한 여유
+      await sleep(400); // 공용 서버 IP라 여유 있게 (초당 3건 이하)
     }
     if (rows.length === 0 && warnings.length >= tickers.length) throw new Error(warnings.join(" / "));
     const { upsertChunks } = await import("../db");
