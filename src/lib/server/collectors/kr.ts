@@ -35,7 +35,25 @@ interface MultiRow {
 }
 
 async function corpCodes(): Promise<Map<string, { corp: string; name: string }>> {
-  const res = await fetch(`https://opendart.fss.or.kr/api/corpCode.xml?crtfc_key=${encodeURIComponent(env.dart!)}`, { signal: AbortSignal.timeout(60_000), cache: "no-store" });
+  // 이전에 확인해 둔 고유번호가 있으면 재사용 (corpCode 파일은 크고 느림)
+  const { db } = await import("../db");
+  const c = db();
+  if (c) {
+    const { data } = await c
+      .from("observations")
+      .select("series_id,meta,observed_on")
+      .eq("source", "kr_universe")
+      .gte("observed_on", kstDate(-30))
+      .order("observed_on", { ascending: false })
+      .limit(2000);
+    const cached = new Map<string, { corp: string; name: string }>();
+    for (const r of data ?? []) {
+      const m = r.meta as { corp_code?: string; dart_name?: string };
+      if (m?.corp_code && !cached.has(r.series_id)) cached.set(r.series_id, { corp: m.corp_code, name: m.dart_name ?? "" });
+    }
+    if (KR_UNIVERSE.every((s) => cached.has(s.ticker))) return cached;
+  }
+  const res = await fetch(`https://opendart.fss.or.kr/api/corpCode.xml?crtfc_key=${encodeURIComponent(env.dart!)}`, { signal: AbortSignal.timeout(200_000), cache: "no-store" });
   if (!res.ok) throw new Error(`corpCode HTTP ${res.status}`);
   const files = unzipSync(new Uint8Array(await res.arrayBuffer()));
   const xml = new TextDecoder("utf-8").decode(Object.values(files)[0]);
