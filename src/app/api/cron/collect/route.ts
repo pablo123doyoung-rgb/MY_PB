@@ -27,8 +27,10 @@ export async function GET(req: NextRequest) {
 
   try {
     const reports = await runCollectors(only);
+    console.log("[collect]", JSON.stringify(reports));
     return NextResponse.json({ ranAt: new Date().toISOString(), reports });
   } catch (e) {
+    console.error("[collect] fatal", (e as Error).message);
     return NextResponse.json({ error: (e as Error).message }, { status: 500 });
   }
 }

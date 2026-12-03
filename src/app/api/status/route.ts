@@ -35,12 +35,12 @@ export async function GET() {
         job: c.name,
         label: c.label,
         keyReady: c.missing() === null,
-        lastRun: error ? { error: "조회 실패" } : data,
+        lastRun: error ? { error: `조회 실패: ${error.message}` } : data,
       };
     }),
   );
 
-  const [{ count: observations, error: e1 }, { count: filings }] = await Promise.all([
+  const [{ count: observations, error: e1 }, { count: filings, error: e2 }] = await Promise.all([
     client.from("observations").select("*", { count: "exact", head: true }),
     client.from("filings").select("*", { count: "exact", head: true }),
   ]);
@@ -50,6 +50,7 @@ export async function GET() {
     database: e1 ? `연결 실패: ${e1.message}` : "연결됨",
     keys,
     stored: { observations: observations ?? 0, filings: filings ?? 0 },
+    storeErrors: [e1?.message, e2?.message].filter(Boolean),
     jobs,
   });
 }

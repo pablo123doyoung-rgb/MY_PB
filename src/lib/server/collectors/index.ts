@@ -23,7 +23,8 @@ async function runOne(c: Collector): Promise<JobReport> {
   if (missing) return { job: c.name, label: c.label, status: "skipped", rows: 0, note: missing };
 
   const client = db()!;
-  const { data: run } = await client.from("collector_runs").insert({ job: c.name }).select("id").single();
+  const { data: run, error: runErr } = await client.from("collector_runs").insert({ job: c.name }).select("id").single();
+  if (runErr) console.error(`[collect] collector_runs 기록 실패 (${c.name}):`, runErr.message);
   const finish = async (status: string, rows: number, error?: string) => {
     if (run?.id) {
       await client
