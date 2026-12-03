@@ -9,6 +9,7 @@ interface Review {
   bannedPhrases: string[];
   droppedCards: number;
   inputCounts: Record<string, number>;
+  warnings?: string[];
 }
 interface Content {
   briefing: { title: string; oneLiner: string; executiveSummary: string[]; framework: Record<string, string>; topIssues: { title: string; detail: string }[]; risks: string[] };
@@ -102,7 +103,7 @@ export function AdminConsole() {
 
   const c = row?.content;
   const r = c?.review;
-  const clean = r && r.unverifiedNumbers.length === 0 && r.bannedPhrases.length === 0;
+  const clean = r && r.unverifiedNumbers.length === 0 && r.bannedPhrases.length === 0 && !(r.warnings ?? []).length;
 
   return (
     <div className="space-y-5 py-6">
@@ -160,6 +161,9 @@ export function AdminConsole() {
               <li>숫자 검증 실패로 뺀 카드: {r.droppedCards}장</li>
               {r.unverifiedNumbers.length > 0 && <li>입력 데이터에서 찾지 못한 숫자: {r.unverifiedNumbers.join(", ")} — 본문에서 해당 숫자가 맞는지 확인하세요.</li>}
               {r.bannedPhrases.length > 0 && <li>단정·권유 표현: {r.bannedPhrases.join(", ")}</li>}
+              {(r.warnings ?? []).map((w) => (
+                <li key={w}>{w}</li>
+              ))}
             </ul>
           </section>
 
@@ -175,7 +179,7 @@ export function AdminConsole() {
             <dl className="mt-4 grid gap-3 text-sm md:grid-cols-2">
               {Object.entries(c.briefing.framework).map(([k, v]) => (
                 <div key={k}>
-                  <dt className="text-xs font-semibold text-fg-subtle">{k}</dt>
+                  <dt className="text-xs font-semibold text-fg-subtle">{({ whatHappened: "무슨 일이", why: "왜", soWhat: "그래서", whatsNext: "다음은" } as Record<string, string>)[k] ?? k}</dt>
                   <dd className="text-fg">{v}</dd>
                 </div>
               ))}

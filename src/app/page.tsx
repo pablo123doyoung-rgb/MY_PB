@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { TodayLabel } from "@/components/home/today-label";
 import { IndicatorGrid } from "@/components/home/indicator-grid";
+import { LiveTape } from "@/components/common/tradingview";
 import { MorningBriefing } from "@/components/home/morning-briefing";
 import { AskPBBox, MarketViewPanel } from "@/components/home/market-view";
 import { LeadingSectors, MoversPanel, PopularStocks, WatchlistIssues } from "@/components/home/side-widgets";
@@ -36,6 +37,7 @@ export default function HomePage() {
       </div>
 
       <IndicatorGrid />
+      <LiveTape />
 
       <div id="briefing" className="grid scroll-mt-28 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_380px]">
         <MorningBriefing />

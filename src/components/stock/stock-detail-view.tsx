@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { LiveSymbolChart } from "@/components/common/tradingview";
 import { ChevronRight } from "lucide-react";
 import { stockService } from "@/lib/services";
 import { useAsync } from "@/hooks/use-async";
@@ -120,9 +121,15 @@ export function StockDetailView({ ticker }: { ticker: string }) {
       <VerdictSection v={d.verdict} name={s.name} ticker={s.ticker} price={s.price} currency={s.currency} />
 
       <div id="chart" className="grid scroll-mt-36 gap-6 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <Panel title="주가 차트" en="Price">
-          <StockPriceChart ticker={s.ticker} currency={s.currency} prevClose={prevClose} />
-        </Panel>
+        {s.country === "US" ? (
+          <Panel title="실시간 차트" en="Live · TradingView">
+            <LiveSymbolChart ticker={s.ticker} />
+          </Panel>
+        ) : (
+          <Panel title="주가 차트" en="Price · 예시">
+            <StockPriceChart ticker={s.ticker} currency={s.currency} prevClose={prevClose} />
+          </Panel>
+        )}
         <ChartCheck ticker={s.ticker} price={s.price} currency={s.currency} />
       </div>
 

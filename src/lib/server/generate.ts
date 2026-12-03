@@ -25,7 +25,7 @@ export interface DailyContent {
   stockNotes: StockNote[];
   yesterdayCheck: { question: string; answer: string }[];
   /** 검증 결과 — 관리자 화면에서 확인 */
-  review: { unverifiedNumbers: string[]; bannedPhrases: string[]; droppedCards: number; inputCounts: Record<string, number> };
+  review: { unverifiedNumbers: string[]; bannedPhrases: string[]; droppedCards: number; inputCounts: Record<string, number>; warnings: string[] };
   generatedAt: string;
   model: string;
 }
@@ -49,13 +49,18 @@ async function gatherInputs(date: string) {
 
   const { data: filingRows } = await c
     .from("filings")
-    .select("source,external_id,company,ticker,form,title,filed_at")
+    .select("source,external_id,company,ticker,form,title,filed_at,meta")
     .gte("filed_at", since2d)
     .order("filed_at", { ascending: false })
     .limit(1000);
+  // 우선순위: 관심종목 > 유가증권(코스피) > 코스닥 / 같은 등급 안에서는 최신순
+  const watch = new Set(STOCKS.map((s) => s.ticker));
+  const rank = (f: { ticker: string | null; meta: { corp_cls?: string } | null }) =>
+    f.ticker && watch.has(f.ticker) ? 0 : f.meta?.corp_cls === "Y" ? 1 : 2;
   const filings = (filingRows ?? [])
     .filter((f) => f.source === "edgar" || KEY_FILING.test(f.title))
-    .slice(0, 80)
+    .sort((a, b) => rank(a) - rank(b))
+    .slice(0, 50)
     .map((f, i) => ({ id: `filing:${i}`, src: f.source, company: f.company, ticker: f.ticker, title: f.title, date: String(f.filed_at).slice(0, 10) }));
 
   const { data: newsRows } = await c
@@ -148,6 +153,9 @@ function buildSystem() {
 [이번 작업]
 오늘의 모닝브리핑, 시장 관점, 생각의 흐름 카드(6~10장, 렌즈별 2개 이상), 관심종목 이슈 메모를 한 번에 작성합니다.
 - 입력에 있는 숫자만 쓰고, 계산이 필요하면 입력에 주어진 change·yoy 값을 그대로 씁니다. 지수(코스피·S&P 등)와 개별 주가 숫자는 입력에 없으니 쓰지 않습니다.
+- 지표의 date가 기준일보다 이틀 이상 앞서면(미국 지표는 발표가 하루 이틀 늦음) '12/1 기준'처럼 날짜를 함께 씁니다. 'prevDate 대비'를 '전거래일 대비'로 바꿔 쓰지 않습니다.
+- 카드는 최소 6장, 세 렌즈(macro·corporate·theme)에 각각 2장 이상 씁니다. 실적·기업 렌즈는 공시(filing:*)와 기업 뉴스에서, 산업·테마 렌즈는 AI·반도체·전력 관련 헤드라인에서 찾습니다.
+- 공시는 관심종목과 코스피 대형주 공시가 앞쪽에 있습니다. 소형주의 유상증자 같은 일상적인 공시는 시장 의미가 있을 때만 다룹니다.
 - 뉴스는 헤드라인만 주어집니다. 헤드라인 문장을 옮기지 말고 사실을 자기 말로 요약하고, 헤드라인만으로 확실하지 않은 내용은 '보도에 따르면'처럼 조심스럽게 쓰거나 생략합니다.
 - 언론사·매체·기관 이름을 출처처럼 나열하지 않습니다(연준·한국은행 같은 발표 주체는 사실의 일부로 언급 가능).
 - stockNotes는 관심종목 중 오늘 공시나 뉴스가 실제로 있는 종목만 작성합니다(없으면 빈 배열). 매수·매도 지시가 아니라 조건형 관점으로 씁니다.
@@ -329,6 +337,14 @@ ${JSON.stringify(input.watchlist)}`;
   // 브리핑·관점·종목 메모 전체 문장 검사 (숫자 대조 + 금지 표현)
   scan(JSON.stringify({ briefing, marketView, stockNotes, yesterdayCheck }));
 
+  const warnings: string[] = [];
+  if (/lite/.test(model)) warnings.push(`붐빔으로 경량 모델(${model})로 생성됐습니다. 품질이 아쉬우면 잠시 뒤 '다시 생성'을 눌러 보세요.`);
+  if (cards.length < 6) warnings.push(`카드가 ${cards.length}장으로 목표(6장 이상)보다 적습니다.`);
+  const lensCount = (l: string) => cards.filter((c) => c.lens === l).length;
+  const thin = (["macro", "corporate", "theme"] as const).filter((l) => lensCount(l) === 0).map((l) => ({ macro: "매크로", corporate: "실적·기업", theme: "산업·테마" })[l]);
+  if (thin.length) warnings.push(`카드가 없는 렌즈: ${thin.join(", ")}`);
+  if (!briefing.executiveSummary.length || !briefing.framework.whatHappened) warnings.push("브리핑 요약이나 네 가지 질문이 비어 있습니다.");
+
   return {
     date,
     briefing,
@@ -341,6 +357,7 @@ ${JSON.stringify(input.watchlist)}`;
       bannedPhrases: [...banned],
       droppedCards: dropped,
       inputCounts: { macro: input.macro.length, filings: input.filings.length, news: input.news.length },
+      warnings,
     },
     generatedAt: now,
     model,
@@ -356,7 +373,7 @@ export async function generateAndSave(opts: { date?: string; force?: boolean } =
   if (existing?.status === "published" && !opts.force) return { date, skipped: "이미 게시됨" as const };
 
   const content = await generateDaily(date);
-  const clean = content.review.unverifiedNumbers.length === 0 && content.review.bannedPhrases.length === 0;
+  const clean = content.review.unverifiedNumbers.length === 0 && content.review.bannedPhrases.length === 0 && content.review.warnings.length === 0;
   const autoPublish = process.env.AUTO_PUBLISH === "true" && clean;
   const nowIso = new Date().toISOString();
   const { error } = await c.from("briefings").upsert(
