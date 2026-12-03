@@ -49,8 +49,8 @@ async function runOne(c: Collector): Promise<JobReport> {
 export async function runCollectors(only?: JobName[]): Promise<JobReport[]> {
   if (!db()) throw new Error("Supabase 미설정: SUPABASE_URL / SUPABASE_SECRET_KEY를 확인하세요.");
   const targets = only?.length ? COLLECTORS.filter((c) => only.includes(c.name)) : COLLECTORS;
-  const reports: JobReport[] = [];
-  for (const c of targets) reports.push(await runOne(c)); // 순차 실행(호출 제한 보호)
+  // 서로 다른 기관 서버라 동시에 실행 (전체 시간 = 가장 느린 수집기 시간)
+  const reports = await Promise.all(targets.map((c) => runOne(c)));
   await alertIfFailed(reports);
   return reports;
 }
