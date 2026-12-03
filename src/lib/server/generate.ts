@@ -3,8 +3,7 @@ import { STOCKS } from "@/lib/mock/stocks";
 import type { Briefing, BriefingSection, Impact, MarketView, Stance, ThoughtCard, ThoughtTopic } from "@/lib/types";
 import { db } from "./db";
 import { env } from "./env";
-import { claudeConfigured, claudeJson } from "./claude";
-import { generateJson } from "./gemini";
+import { llmJson } from "./llm";
 import { buildMacroFacts, loadObservations } from "./market-data";
 
 /* ───────── 저장 형식 ───────── */
@@ -225,21 +224,10 @@ ${JSON.stringify(input.previousQuestions)}
 [관심종목]
 ${JSON.stringify(input.watchlist)}`;
 
-  // 1순위 Claude(키가 있을 때) → 실패하면 Gemini 무료 등급
-  let llm: { data: Raw; model: string };
-  let fallbackNote = "";
-  if (claudeConfigured()) {
-    try {
-      llm = await claudeJson<Raw>(buildSystem(), userPrompt);
-    } catch (e) {
-      const msg = (e as Error).message;
-      fallbackNote = /credit|balance|billing/i.test(msg) ? "Claude 크레딧이 부족해 Gemini로 생성했습니다. Console에서 충전 상태를 확인하세요." : `Claude 실패로 Gemini로 생성했습니다: ${msg.slice(0, 120)}`;
-      await notify(`[MY PB] ${fallbackNote}`);
-      llm = await generateJson<Raw>(buildSystem(), userPrompt);
-    }
-  } else {
-    llm = await generateJson<Raw>(buildSystem(), userPrompt);
-  }
+  // 1순위 Claude Sonnet(키가 있을 때) → 실패하면 Gemini 무료 등급
+  const llm = await llmJson<Raw>("main", buildSystem(), userPrompt);
+  const fallbackNote = llm.fallback ?? "";
+  if (fallbackNote) await notify(`[MY PB] ${fallbackNote}`);
   const { data: raw, model } = llm;
   const check = makeChecker(userPrompt);
   const unverified = new Set<string>();

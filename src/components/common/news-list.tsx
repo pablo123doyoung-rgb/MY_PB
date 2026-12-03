@@ -6,7 +6,6 @@ import type { NewsCategory, NewsItem } from "@/lib/types";
 import type { NewsQuery } from "@/lib/data-source/types";
 import { newsService } from "@/lib/services";
 import { useAsync } from "@/hooks/use-async";
-import { DEMO_NOW } from "@/lib/mock/clock";
 import { cn, fmtDate, fmtTime, relativeTime } from "@/lib/utils";
 import { Segmented } from "@/components/ui/tabs";
 import { SkeletonLines } from "@/components/ui/skeleton";
@@ -29,7 +28,7 @@ function NewsRow({ n, expanded, showTickers }: { n: NewsItem; expanded?: boolean
       <div className="flex items-center gap-2 text-2xs text-fg-subtle">
         <span className="font-medium text-fg-muted">{NEWS_CATEGORY_LABEL[n.category]}</span>
         <time className="num" dateTime={n.publishedAt} title={`${fmtDate(n.publishedAt)} ${fmtTime(n.publishedAt)}`}>
-          {relativeTime(n.publishedAt, DEMO_NOW)}
+          {relativeTime(n.publishedAt, new Date().toISOString())}
         </time>
         <Importance level={n.importance} className="ml-auto" />
       </div>
@@ -38,7 +37,7 @@ function NewsRow({ n, expanded, showTickers }: { n: NewsItem; expanded?: boolean
       </button>
       {n.aiSummary && (
         <p className="mt-1 text-[12.5px] leading-relaxed text-fg-muted">
-          <span className="mr-1 font-medium text-accent">AI 요약</span>
+          <span className="mr-1 font-medium text-accent">{n.source.kind === "ai" ? "PB 코멘트" : "AI 요약"}</span>
           {n.aiSummary}
         </p>
       )}

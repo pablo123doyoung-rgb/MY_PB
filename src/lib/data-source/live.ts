@@ -38,6 +38,37 @@ function getOnce<T>(url: string): Promise<T | null> {
 }
 
 const today = () => getOnce<LiveToday>("/api/live/today");
+
+interface Pick {
+  id: number;
+  headline: string;
+  comment: string;
+  impact: NewsItem["impact"];
+  importance: NewsItem["importance"];
+  category: string;
+  tickers: string[];
+  url: string | null;
+  published_at: string | null;
+  picked_at: string;
+}
+const picks = () => getOnce<{ data: Pick[] }>("/api/live/news-picks");
+
+function pickToNews(p: Pick): NewsItem {
+  const cat = ({ macro: "macro", company: "company", industry: "industry", policy: "policy", market: "market" } as Record<string, NewsItem["category"]>)[p.category] ?? "market";
+  return {
+    id: `pick-${p.id}`,
+    title: p.headline,
+    summary: "",
+    aiSummary: p.comment,
+    impact: p.impact,
+    impactNote: "",
+    importance: p.importance,
+    category: cat,
+    publishedAt: p.published_at ?? p.picked_at,
+    source: { label: "MY PB 해석", url: p.url, kind: "ai" },
+    tickers: p.tickers,
+  };
+}
 const indicators = () => getOnce<{ data: Indicator[]; updatedAt: string | null }>("/api/live/indicators");
 
 const liveMeta = (updatedAt: string) => ({ source: [], updatedAt, isDemo: false });
@@ -141,18 +172,30 @@ export const liveDataSource: DataSource = {
   },
 
   async getNews(query = {}) {
-    const t = await today();
-    if (!t) return mockDataSource.getNews(query);
-    const date = t.content?.date ?? "";
-    const notes = (t.content?.stockNotes ?? []).map((n, i) => noteToNews(n, date, i));
+    const [t, pk] = await Promise.all([today(), picks()]);
+    if (!t && !pk?.data?.length) return mockDataSource.getNews(query);
+    const date = t?.content?.date ?? "";
+    const notes = (t?.content?.stockNotes ?? []).map((n, i) => noteToNews(n, date, i));
+    const pickItems = (pk?.data ?? []).map(pickToNews);
     const tickers = query.tickers ?? (query.ticker ? [query.ticker] : undefined);
     if (tickers) {
-      const mine = notes.filter((n) => n.tickers.some((x) => tickers.includes(x)));
-      return mine.length ? { data: mine, meta: liveMeta(t.content!.generatedAt) } : mockDataSource.getNews(query);
+      const mine = [...pickItems, ...notes].filter((n) => n.tickers.some((x) => tickers.includes(x)));
+      return mine.length ? { data: mine, meta: liveMeta(new Date().toISOString()) } : mockDataSource.getNews(query);
     }
-    const list = [...notes, ...t.official.map(officialToNews)];
+    let list = [...pickItems, ...notes, ...(t?.official ?? []).map(officialToNews)];
     if (!list.length) return mockDataSource.getNews(query);
+    if (query.category && query.category !== "all") list = list.filter((n) => n.category === query.category);
+    if (query.q?.trim()) {
+      const q = query.q.trim().toLowerCase();
+      list = list.filter((n) => `${n.title} ${n.aiSummary}`.toLowerCase().includes(q));
+    }
+    if (query.sort === "importance") {
+      const w = { high: 0, medium: 1, low: 2 } as const;
+      list = [...list].sort((a, b) => w[a.importance] - w[b.importance]);
+    } else {
+      list = [...list].sort((a, b) => b.publishedAt.localeCompare(a.publishedAt));
+    }
     const limited = query.limit ? list.slice(0, query.limit) : list;
-    return { data: limited, meta: liveMeta(t.content?.generatedAt ?? new Date().toISOString()) } as WithMeta<NewsItem[]>;
+    return { data: limited, meta: liveMeta(new Date().toISOString()) } as WithMeta<NewsItem[]>;
   },
 };

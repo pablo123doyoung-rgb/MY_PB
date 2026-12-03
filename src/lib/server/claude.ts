@@ -10,8 +10,8 @@ export function claudeModel() {
   return process.env.CLAUDE_MODEL?.trim() || "claude-sonnet-5-5";
 }
 
-export async function claudeJson<T>(system: string, user: string, opts?: { temperature?: number; maxTokens?: number }): Promise<{ data: T; model: string }> {
-  const model = claudeModel();
+export async function claudeJson<T>(system: string, user: string, opts?: { model?: string; maxTokens?: number }): Promise<{ data: T; model: string }> {
+  const model = opts?.model ?? claudeModel();
   const res = await fetch("https://api.anthropic.com/v1/messages", {
     method: "POST",
     headers: {

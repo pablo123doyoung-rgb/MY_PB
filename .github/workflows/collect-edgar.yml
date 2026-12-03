@@ -1,4 +1,4 @@
-name: Collect SEC EDGAR + news
+name: Collect SEC EDGAR
 
 # SEC는 Vercel 서버 주소를 막고(403), GDELT는 Vercel에서 429가 잦아 GitHub Actions에서도 수집합니다.
 on:
@@ -17,7 +17,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npx tsx scripts/collect.ts news edgar
+      - run: npx tsx scripts/collect.ts edgar
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
           SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}

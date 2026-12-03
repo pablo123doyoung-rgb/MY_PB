@@ -1,0 +1,33 @@
+name: News pulse (PB comments)
+
+# 30분마다 새 헤드라인을 모아 주요 기사만 골라 PB 코멘트를 붙입니다.
+# 한국 시간 06:07 ~ 다음 날 00:37 사이 (UTC 21~15시)
+on:
+  schedule:
+    - cron: "7,37 21-23,0-15 * * *"
+  workflow_dispatch: {}
+
+concurrency:
+  group: news-pulse
+  cancel-in-progress: false
+
+jobs:
+  pulse:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsx scripts/pulse.ts
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          NEWS_LLM: ${{ vars.NEWS_LLM }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ALERT_CHAT_ID: ${{ secrets.TELEGRAM_ALERT_CHAT_ID }}
