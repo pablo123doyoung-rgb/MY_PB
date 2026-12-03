@@ -1,3 +1,4 @@
+import { unzipSync } from "fflate";
 import { getJson, type Collector } from "./types";
 
 /**
@@ -125,12 +126,106 @@ async function fetchGdelt(): Promise<{ rows: NewsRow[]; warnings: string[] }> {
   return { rows, warnings };
 }
 
+/* ───────── GDELT 원본 파일(GKG) — 15분마다 공개, 검색 API와 달리 요청 제한이 없음 ───────── */
+
+const QUALITY_DOMAINS = new Set([
+  "reuters.com", "bloomberg.com", "cnbc.com", "wsj.com", "ft.com", "apnews.com", "marketwatch.com", "barrons.com",
+  "nytimes.com", "economist.com", "finance.yahoo.com", "investing.com", "axios.com", "theinformation.com", "nikkei.com", "asia.nikkei.com", "scmp.com",
+  "yna.co.kr", "hankyung.com", "mk.co.kr", "sedaily.com", "edaily.co.kr", "mt.co.kr", "chosun.com", "biz.chosun.com", "joongang.co.kr",
+  "donga.com", "hani.co.kr", "khan.co.kr", "newsis.com", "news1.kr", "etnews.com", "thelec.kr", "koreaherald.com", "koreatimes.co.kr",
+  "fnnews.com", "asiae.co.kr", "heraldcorp.com", "zdnet.co.kr", "ddaily.co.kr", "hankookilbo.com", "seoul.co.kr", "dt.co.kr", "inews24.com",
+]);
+const EN_KEYWORDS = /\b(stocks?|shares|markets?|wall street|fed|federal reserve|powell|inflation|cpi|rates?|yields?|treasur(y|ies)|bonds?|oil|crude|opec|tariffs?|earnings|guidance|revenue|forecast|nvidia|semiconductors?|chips?|chipmakers?|samsung|hynix|tsmc|micron|broadcom|amd|ai|data cent(er|re)s?|power grid|electricity|dollar|won|kospi|nasdaq|s&p|dow|recession|jobs report|payrolls|export controls?|sanctions?|iran|hormuz|china)\b/i;
+const KO_KEYWORDS = /(코스피|코스닥|증시|주가|금리|환율|유가|물가|연준|반도체|인공지능|AI|전력|수주|실적|관세|삼성|하이닉스|엔비디아|수출|채권|국채|외국인|순매수|순매도|공매도|상장|IPO)/;
+const CHIP_RE = /(semiconductor|chip|nvidia|hynix|samsung|tsmc|micron|hbm|반도체|하이닉스|삼성전자|엔비디아|HBM)/i;
+const MACRO_RE = /(fed|federal reserve|inflation|cpi|rate|yield|treasur|oil|crude|opec|tariff|dollar|payroll|연준|금리|환율|유가|물가|관세|국채)/i;
+
+function domainOf(u: string) {
+  try {
+    return new URL(u).hostname.replace(/^www\./, "").replace(/^m\./, "");
+  } catch {
+    return "";
+  }
+}
+function allowed(domain: string) {
+  if (QUALITY_DOMAINS.has(domain)) return true;
+  const parts = domain.split(".");
+  return parts.length > 2 && QUALITY_DOMAINS.has(parts.slice(-2).join(".")) || QUALITY_DOMAINS.has(parts.slice(-3).join("."));
+}
+
+async function fetchText(url: string, timeoutMs = 30_000) {
+  const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs), cache: "no-store" });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.text();
+}
+
+/** 최근 30분치(15분 파일 2개) 영문 + 번역(한국어 등) GKG에서 주요 매체의 경제·시장 기사 제목만 추출 */
+async function fetchGdeltFiles(): Promise<{ rows: NewsRow[]; warnings: string[] }> {
+  const rows: NewsRow[] = [];
+  const warnings: string[] = [];
+  for (const feed of ["lastupdate.txt", "lastupdate-translation.txt"]) {
+    let latest: string | null = null;
+    try {
+      const list = await fetchText(`http://data.gdeltproject.org/gdeltv2/${feed}`);
+      latest = list.split("\n").map((l) => l.trim().split(" ").pop() ?? "").find((u) => u.includes(".gkg.csv.zip")) ?? null;
+    } catch (e) {
+      warnings.push(`gdelt ${feed}: ${(e as Error).message}`);
+      continue;
+    }
+    if (!latest) continue;
+    const m = latest.match(/(\d{14})\.(translation\.)?gkg\.csv\.zip$/);
+    if (!m) continue;
+    const t = m[1];
+    const prevTs = new Date(Date.UTC(+t.slice(0, 4), +t.slice(4, 6) - 1, +t.slice(6, 8), +t.slice(8, 10), +t.slice(10, 12)) - 15 * 60_000)
+      .toISOString()
+      .replace(/[-:T]/g, "")
+      .slice(0, 12) + "00";
+    for (const url of [latest, latest.replace(t, prevTs)]) {
+      try {
+        const res = await fetch(url, { signal: AbortSignal.timeout(60_000), cache: "no-store" });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const files = unzipSync(new Uint8Array(await res.arrayBuffer()));
+        const csv = new TextDecoder("utf-8").decode(Object.values(files)[0]);
+        for (const line of csv.split("\n")) {
+          const c = line.split("\t");
+          if (c.length < 27) continue;
+          const link = c[4];
+          const domain = domainOf(link);
+          if (!domain || !allowed(domain)) continue;
+          const title = (c[26].match(/<PAGE_TITLE>([\s\S]*?)<\/PAGE_TITLE>/)?.[1] ?? "").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").trim();
+          if (title.length < 12) continue;
+          const ko = /[가-힣]/.test(title);
+          if (!(ko ? KO_KEYWORDS : EN_KEYWORDS).test(title)) continue;
+          const d = c[1];
+          rows.push({
+            source: "gdelt",
+            external_id: link,
+            title,
+            url: link,
+            publisher: domain,
+            lang: ko ? "ko" : "en",
+            topic: ko ? "korea" : CHIP_RE.test(title) ? "chips" : MACRO_RE.test(title) ? "macro" : "market",
+            published_at: `${d.slice(0, 4)}-${d.slice(4, 6)}-${d.slice(6, 8)}T${d.slice(8, 10)}:${d.slice(10, 12)}:${d.slice(12, 14)}Z`,
+            meta: { via: "gkg" },
+          });
+        }
+      } catch (e) {
+        warnings.push(`gdelt file: ${(e as Error).message}`);
+      }
+    }
+  }
+  return { rows: rows.slice(0, 300), warnings };
+}
+
 export const news: Collector = {
   name: "news",
   label: "뉴스·이슈 신호 (연준 발표·GDELT)",
   missing: () => null, // 키 필요 없음
   async run() {
-    const [fed, gdelt] = await Promise.all([fetchFed(), fetchGdelt()]);
+    // 원본 파일을 먼저 쓰고, 아무것도 못 받았을 때만 검색 API로 보충
+    const [fed, files] = await Promise.all([fetchFed(), fetchGdeltFiles()]);
+    const gdelt = files.rows.length ? files : await fetchGdelt();
+    if (files.rows.length === 0) gdelt.warnings.unshift(...files.warnings);
     // 같은 주소 중복 제거
     const seen = new Set<string>();
     const rows = [...fed.rows, ...gdelt.rows].filter((r) => {
