@@ -3,6 +3,7 @@ import { STOCKS } from "@/lib/mock/stocks";
 import type { Briefing, BriefingSection, Impact, MarketView, Stance, ThoughtCard, ThoughtTopic } from "@/lib/types";
 import { db } from "./db";
 import { env } from "./env";
+import { claudeConfigured, claudeJson } from "./claude";
 import { generateJson } from "./gemini";
 import { buildMacroFacts, loadObservations } from "./market-data";
 
@@ -224,7 +225,22 @@ ${JSON.stringify(input.previousQuestions)}
 [관심종목]
 ${JSON.stringify(input.watchlist)}`;
 
-  const { data: raw, model } = await generateJson<Raw>(buildSystem(), userPrompt);
+  // 1순위 Claude(키가 있을 때) → 실패하면 Gemini 무료 등급
+  let llm: { data: Raw; model: string };
+  let fallbackNote = "";
+  if (claudeConfigured()) {
+    try {
+      llm = await claudeJson<Raw>(buildSystem(), userPrompt);
+    } catch (e) {
+      const msg = (e as Error).message;
+      fallbackNote = /credit|balance|billing/i.test(msg) ? "Claude 크레딧이 부족해 Gemini로 생성했습니다. Console에서 충전 상태를 확인하세요." : `Claude 실패로 Gemini로 생성했습니다: ${msg.slice(0, 120)}`;
+      await notify(`[MY PB] ${fallbackNote}`);
+      llm = await generateJson<Raw>(buildSystem(), userPrompt);
+    }
+  } else {
+    llm = await generateJson<Raw>(buildSystem(), userPrompt);
+  }
+  const { data: raw, model } = llm;
   const check = makeChecker(userPrompt);
   const unverified = new Set<string>();
   const banned = new Set<string>();
@@ -338,6 +354,7 @@ ${JSON.stringify(input.watchlist)}`;
   scan(JSON.stringify({ briefing, marketView, stockNotes, yesterdayCheck }));
 
   const warnings: string[] = [];
+  if (fallbackNote) warnings.push(fallbackNote);
   if (/lite/.test(model)) warnings.push(`붐빔으로 경량 모델(${model})로 생성됐습니다. 품질이 아쉬우면 잠시 뒤 '다시 생성'을 눌러 보세요.`);
   if (cards.length < 6) warnings.push(`카드가 ${cards.length}장으로 목표(6장 이상)보다 적습니다.`);
   const lensCount = (l: string) => cards.filter((c) => c.lens === l).length;
