@@ -1,0 +1,26 @@
+name: Collect SEC EDGAR
+
+# SEC는 Vercel 서버 주소를 막아서(403) EDGAR만 GitHub Actions에서 수집합니다.
+on:
+  schedule:
+    - cron: "15 20 * * *" # 매일 UTC 20:15 = 한국 05:15
+  workflow_dispatch: {} # Actions 탭에서 수동 실행
+
+jobs:
+  edgar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx tsx scripts/collect.ts edgar
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SEC_CONTACT_EMAIL: ${{ secrets.SEC_CONTACT_EMAIL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ALERT_CHAT_ID: ${{ secrets.TELEGRAM_ALERT_CHAT_ID }}

@@ -20,10 +20,12 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
 
-  const only = (req.nextUrl.searchParams.get("job") ?? "")
+  const requested = (req.nextUrl.searchParams.get("job") ?? "")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean) as JobName[];
+  // EDGAR는 SEC가 Vercel 서버를 막아서 GitHub Actions(.github/workflows/collect-edgar.yml)에서 실행
+  const only: JobName[] = requested.length ? requested : ["fred", "eia", "ecos", "dart"];
 
   try {
     const reports = await runCollectors(only);
