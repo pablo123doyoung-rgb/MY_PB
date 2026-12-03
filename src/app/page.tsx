@@ -1,6 +1,5 @@
 import Link from "next/link";
-import { DEMO_NOW } from "@/lib/mock/clock";
-import { fmtDateLong, fmtTime } from "@/lib/utils";
+import { TodayLabel } from "@/components/home/today-label";
 import { IndicatorGrid } from "@/components/home/indicator-grid";
 import { MorningBriefing } from "@/components/home/morning-briefing";
 import { AskPBBox, MarketViewPanel } from "@/components/home/market-view";
@@ -19,9 +18,7 @@ export default function HomePage() {
     <div className="space-y-6 md:space-y-8">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <p className="text-[13px] text-fg-muted">
-            {fmtDateLong(DEMO_NOW)} · <span className="num">{fmtTime(DEMO_NOW)}</span>
-          </p>
+          <TodayLabel />
           <h1 className="mt-0.5 text-[22px] font-bold tracking-[-0.02em] text-fg md:text-2xl">좋은 아침입니다. 오늘 시장을 5분 안에 정리해 드릴게요.</h1>
         </div>
         <nav aria-label="홈 바로가기" className="flex gap-1 overflow-x-auto text-xs scrollbar-none">

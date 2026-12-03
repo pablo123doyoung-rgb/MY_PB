@@ -36,10 +36,12 @@ function NewsRow({ n, expanded, showTickers }: { n: NewsItem; expanded?: boolean
       <button onClick={() => setOpen((o) => !o)} className="mt-1 block w-full text-left" aria-expanded={open}>
         <p className="text-[14px] font-medium leading-snug text-fg hover:text-accent">{n.title}</p>
       </button>
-      <p className="mt-1 text-[12.5px] leading-relaxed text-fg-muted">
-        <span className="mr-1 font-medium text-accent">AI 요약</span>
-        {n.aiSummary}
-      </p>
+      {n.aiSummary && (
+        <p className="mt-1 text-[12.5px] leading-relaxed text-fg-muted">
+          <span className="mr-1 font-medium text-accent">AI 요약</span>
+          {n.aiSummary}
+        </p>
+      )}
       {open && (
         <div className="mt-2 space-y-2 rounded-md bg-surface-2 p-3 text-[12.5px] leading-relaxed">
           <p className="text-fg-muted">{n.summary}</p>

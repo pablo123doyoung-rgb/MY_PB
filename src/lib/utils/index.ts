@@ -85,6 +85,13 @@ export function fmtDateTime(iso: string) {
   return `${fmtDate(iso)} ${fmtTime(iso)}`;
 }
 
+/** 기준 시각 표시: 일별 데이터(자정 기준)는 날짜만, 그 외는 날짜+시각 */
+export function fmtAsOf(iso: string, short = false) {
+  const t = fmtTime(iso);
+  if (t === "00:00") return short ? fmtDate(iso, { year: undefined }) : fmtDate(iso);
+  return short ? t : fmtDateTime(iso);
+}
+
 export function toISODate(d: Date) {
   const k = new Date(d.toLocaleString("en-US", { timeZone: KST }));
   return `${k.getFullYear()}-${String(k.getMonth() + 1).padStart(2, "0")}-${String(k.getDate()).padStart(2, "0")}`;

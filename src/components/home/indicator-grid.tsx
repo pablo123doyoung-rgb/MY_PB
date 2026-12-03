@@ -4,7 +4,7 @@ import Link from "next/link";
 import type { Indicator } from "@/lib/types";
 import { marketService } from "@/lib/services";
 import { useAsync } from "@/hooks/use-async";
-import { changeTone, cn, fmtNum, fmtTime } from "@/lib/utils";
+import { changeTone, cn, fmtAsOf, fmtNum } from "@/lib/utils";
 import { Change, ErrorState, MetaLine, Sparkline } from "@/components/common/primitives";
 import { Skeleton } from "@/components/ui/skeleton";
 
@@ -37,7 +37,7 @@ export function IndicatorTile({ it, className }: { it: Indicator; className?: st
         <Sparkline data={it.spark} tone={tone} width={64} height={26} className="hidden shrink-0 min-[480px]:block" />
       </div>
       <p className="num hidden text-[10px] text-fg-subtle sm:block">
-        <time dateTime={it.updatedAt}>{fmtTime(it.updatedAt)}</time> 기준
+        <time dateTime={it.updatedAt}>{fmtAsOf(it.updatedAt, true)}</time> 기준
       </p>
     </div>
   );

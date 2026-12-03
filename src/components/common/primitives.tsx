@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { AlertTriangle, Database, Inbox, RotateCw } from "lucide-react";
 import type { DataMeta, Impact, Importance } from "@/lib/types";
-import { changeTone, cn, fmtDateTime, fmtPct, fmtSigned, IMPACT_LABEL, IMPORTANCE_LABEL } from "@/lib/utils";
+import { changeTone, cn, fmtAsOf, fmtPct, fmtSigned, IMPACT_LABEL, IMPORTANCE_LABEL } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { hasStockPage, stockName } from "@/lib/services/registry";
@@ -110,7 +110,7 @@ export function MetaLine({ meta, className }: { meta: DataMeta; className?: stri
   return (
     <p className={cn("text-2xs text-fg-subtle", className)}>
       <time className="num" dateTime={meta.updatedAt}>
-        {fmtDateTime(meta.updatedAt)}
+        {fmtAsOf(meta.updatedAt)}
       </time>{" "}
       기준
     </p>
