@@ -1,7 +1,25 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "crons": [
-    { "path": "/api/cron/collect", "schedule": "0 20 * * *" },
-    { "path": "/api/cron/generate", "schedule": "0 21 * * *" }
+    {
+      "path": "/api/cron/collect",
+      "schedule": "0 20 * * *"
+    },
+    {
+      "path": "/api/cron/generate",
+      "schedule": "0 21 * * *"
+    },
+    {
+      "path": "/api/cron/pulse",
+      "schedule": "40 20 * * *"
+    },
+    {
+      "path": "/api/cron/stock-pb?run=1",
+      "schedule": "30 21 * * *"
+    },
+    {
+      "path": "/api/cron/stock-pb?run=2",
+      "schedule": "30 22 * * *"
+    }
   ]
 }

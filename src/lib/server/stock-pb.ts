@@ -109,7 +109,8 @@ async function sectorInputs(stocks: UniverseStock[], fins: Map<string, FinSummar
   }));
 }
 
-export async function runStockPB(opts: { sectors?: string[] } = {}) {
+export async function runStockPB(opts: { sectors?: string[]; skipDone?: boolean; budgetMs?: number; concurrency?: number } = {}) {
+  const startedAt = Date.now();
   const c = db();
   if (!c) throw new Error("Supabase 미설정");
   const date = kstToday();
@@ -124,10 +125,25 @@ export async function runStockPB(opts: { sectors?: string[] } = {}) {
   const prevOf = new Map<string, string>();
   for (const r of prevRows ?? []) if (!prevOf.has(r.ticker)) prevOf.set(r.ticker, r.action);
 
-  const results = { sectors: 0, stocks: 0, failed: [] as string[], model: "" };
-  const sectors = (opts.sectors?.length ? opts.sectors : KR_SECTORS).filter((s) => universe.some((u) => u.sector === s));
-
-  for (const sector of sectors) {
+  const results = { sectors: 0, stocks: 0, failed: [] as string[], skipped: [] as string[], model: "" };
+  let sectors = (opts.sectors?.length ? opts.sectors : KR_SECTORS).filter((s) => universe.some((u) => u.sector === s));
+  if (opts.skipDone) {
+    // 오늘 이미 판단한 섹터는 건너뜀 (GitHub 작업과 Vercel 예비 작업이 겹쳐도 중복 호출 없음)
+    const { data: done } = await c.from("stock_verdicts").select("ticker").like("ticker", "SECTOR:%").gte("created_at", `${date}T00:00:00+09:00`);
+    const doneSet = new Set((done ?? []).map((r) => r.ticker.slice(7)));
+    sectors = sectors.filter((s) => !doneSet.has(s));
+  }
+  const queue = [...sectors];
+  const worker = async () => {
+    for (let sector = queue.shift(); sector; sector = queue.shift()) {
+      if (opts.budgetMs && Date.now() - startedAt > opts.budgetMs) {
+        results.skipped.push(sector);
+        continue;
+      }
+      await runSector(sector);
+    }
+  };
+  const runSector = async (sector: string) => {
     const stocks = universe.filter((u) => u.sector === sector);
     try {
       const items = await sectorInputs(stocks, fins);
@@ -210,7 +226,8 @@ ${JSON.stringify(items.map(({ ticker, name, fin, filings, news }) => ({ ticker, 
     } catch (e) {
       results.failed.push(`${sector}: ${(e as Error).message.slice(0, 120)}`);
     }
-  }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, opts.concurrency ?? 3) }, worker));
   if (results.failed.length) await notify(`[MY PB] 종목 PB 생성 일부 실패 (${results.failed.length}개 섹터): ${results.failed.slice(0, 3).join(" / ")}`);
   return results;
 }
