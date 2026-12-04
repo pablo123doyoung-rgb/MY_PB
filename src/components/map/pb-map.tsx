@@ -120,7 +120,7 @@ function KrMap() {
       { x: 0, y: 0, w: W, h: H },
     );
     return outer.map((o) => {
-      const head = o.h > 60 && o.w > 70 ? 20 : 0;
+      const head = o.h > 40 && o.w > 44 ? 18 : 0;
       const inner = squarify(o.data.items, { x: o.x + 1, y: o.y + head + 1, w: o.w - 2, h: o.h - head - 2 });
       return { ...o, head, inner };
     });
@@ -152,7 +152,7 @@ function KrMap() {
             {o.head > 0 && (
               <Link
                 href={`/pb/?sector=${encodeURIComponent(o.data.sec.sector)}`}
-                className="absolute flex items-center gap-1.5 truncate px-1.5 text-[12px] font-semibold text-fg hover:underline"
+                className="absolute flex items-center gap-1 truncate px-1 text-[11.5px] font-semibold text-fg hover:underline"
                 style={{ left: o.x, top: o.y, width: o.w, height: o.head }}
               >
                 <span className="truncate">{o.data.sec.sector}</span>
