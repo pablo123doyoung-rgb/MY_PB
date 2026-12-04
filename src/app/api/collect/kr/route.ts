@@ -19,6 +19,6 @@ export async function GET() {
     .gte("started_at", new Date(Date.now() - 10 * 60_000).toISOString())
     .limit(1);
   if (recent?.length) return NextResponse.json({ skipped: "최근 10분 안에 이미 실행됨" });
-  const reports = await runCollectors(["dartfin", "krmarket", "krprice"]);
+  const reports = await runCollectors(["dartfin", "krmarket", "krprice", "fred"]);
   return NextResponse.json({ reports });
 }

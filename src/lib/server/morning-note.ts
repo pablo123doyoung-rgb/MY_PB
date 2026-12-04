@@ -269,6 +269,8 @@ function systemPrompt() {
 9. 뉴스는 헤드라인만 주어진다. 헤드라인에서 확실하지 않은 내용은 '보도에 따르면'으로 조심스럽게 쓰거나 쓰지 않는다. 언론사 이름을 출처처럼 나열하지 않는다.
 10. 아이디어(ideas)는 유니버스 종목만, 실적 숫자(fin)와 오늘 이슈가 함께 뒷받침될 때만 3~5개. 목표주가는 쓰지 않는다.
 11. 문체: 한국어, 존댓말, 짧은 문장. 전문용어는 처음 나올 때 쉬운 말을 괄호로 덧붙인다. 한 필드에 같은 말을 반복하지 않는다.
+12. 고객이 읽는 글이다. 본문에 입력 id(news:3, pick:1, obs:us10y, i2 같은 것)나 '입력', '입력 데이터', '데이터에 없다' 같은 작업 용어를 절대 쓰지 않는다. 확인되지 않은 것은 '아직 확인되지 않았습니다'라고 쓰거나 아예 쓰지 않는다. 다른 이슈를 가리킬 때는 이슈 이름으로 말한다.
+13. 주말·휴장일 아침이면 '오늘 장' 대신 '다음 거래일(월요일)'을 기준으로 쓴다.
 
 [컴플라이언스]
 - 특정 개인의 상황을 전제한 매수·매도 지시("사세요/파세요"), 수익 보장, 단정 표현은 금지. 대신 "비중 확대 관점", "분할 접근", "~ 확인 후 대응"처럼 조건과 근거를 붙인다.
@@ -391,6 +393,28 @@ function normalize(raw: Raw, date: string, model: string): MorningNote {
   };
 }
 
+/** 고객에게 보이면 안 되는 작업 용어·id 흔적 정리 */
+function dejargon<T>(v: T): T {
+  const fix = (t: string) =>
+    t
+      .replace(/\s*\((?:근거[:：]?\s*)?(?:(?:news|pick|filing|obs|kr):[\w.:-]+[,\s]*)+\)/g, "")
+      .replace(/(?:news|pick|filing|obs):[\w.-]+/g, "")
+      .replace(/\bi\d\b\s*(?:의|이슈)?\s*/g, "")
+      .replace(/입력(?:\s*데이터)?에(?:는)?\s*없어\s*(?:확인이\s*필요합니다|채점할 수 없습니다)/g, "아직 확인되지 않았습니다")
+      .replace(/입력(?:\s*데이터)?에(?:는)?\s*없어/g, "아직 확인되지 않아")
+      .replace(/입력(?:\s*데이터)?에(?:는)?\s*없(?:습니다|다)/g, "아직 확인되지 않았습니다")
+      .replace(/입력(?:\s*데이터)?(?:상|에서|의)\s*/g, "")
+      .replace(/\s{2,}/g, " ")
+      .trim();
+  const walk = (x: unknown, key = ""): unknown => {
+    if (typeof x === "string") return ["ticker", "id", "date", "model"].includes(key) ? x : fix(x);
+    if (Array.isArray(x)) return x.map((y) => walk(y, key));
+    if (x && typeof x === "object") return Object.fromEntries(Object.entries(x).map(([k, y]) => [k, walk(y, k)]));
+    return x;
+  };
+  return walk(v) as T;
+}
+
 /* ═══════════ 실행 ═══════════ */
 
 const NOTE_MODEL = () => process.env.NOTE_MODEL?.trim() || "claude-opus-5-5";
@@ -463,6 +487,7 @@ ${JSON.stringify(draft.data)}
   const bad = makeBad(context);
   let note = normalize(raw, date, model);
   note = scrubDeep(note, bad, removed);
+  note = dejargon(note);
   note.issues = note.issues.filter((i) => i.title && i.whatHappened);
   const text = JSON.stringify(note);
   const banned = BANNED.filter((b) => text.includes(b)).map((b) => b.trim());

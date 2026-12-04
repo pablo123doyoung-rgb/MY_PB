@@ -106,7 +106,7 @@ function Section({
     <section className="border-t border-line pt-6">
       <div className="mb-3 flex items-baseline justify-between gap-3">
         <h2 className="text-[17px] font-bold text-fg">
-          <span className="mr-2 num text-fg-subtle">{n}</span>
+          {n > 0 && <span className="mr-2 num text-fg-subtle">{n}</span>}
           {title}
         </h2>
         {aside}
@@ -186,8 +186,6 @@ export function MorningReport() {
 
   const note = (data.content as { note?: MorningNote } | null)?.note;
   if (note) {
-    let m = 0;
-    const nn = () => ++m;
     return (
       <article className="mx-auto max-w-[760px] pb-16">
         <header className="pb-6">
@@ -209,7 +207,7 @@ export function MorningReport() {
             <div className="space-y-8">
               {(data.kr || data.indicators.length > 0) && (
                 <Section
-                  n={nn()}
+                  n={0}
                   title="어제 시장 마감"
                   aside={
                     data.kr && (
@@ -319,7 +317,7 @@ export function MorningReport() {
             <div className="space-y-8">
               {data.sectors.length > 0 && (
                 <Section
-                  n={nn()}
+                  n={0}
                   title="섹터별 PB 시각"
                   aside={
                     <span className="flex gap-3">
@@ -368,7 +366,7 @@ export function MorningReport() {
               {(data.changes.length > 0 ||
                 data.topAccumulate.length > 0 ||
                 data.topReduce.length > 0) && (
-                <Section n={nn()} title="종목 포지션 — 바뀐 것과 눈여겨볼 것">
+                <Section n={0} title="종목 포지션 — 바뀐 것과 눈여겨볼 것">
                   {data.changes.length > 0 && (
                     <>
                       <h3 className="mb-1 text-xs font-semibold text-fg-subtle">
@@ -408,7 +406,7 @@ export function MorningReport() {
                 </Section>
               )}
               {data.picks.length > 0 && (
-                <Section n={nn()} title="주요 뉴스와 PB 코멘트">
+                <Section n={0} title="주요 뉴스와 PB 코멘트">
                   <div className="space-y-4">
                     {data.picks.slice(0, 6).map((p) => (
                       <div key={p.id}>
@@ -438,7 +436,7 @@ export function MorningReport() {
                 </Section>
               )}
               {data.official.length > 0 && (
-                <Section n={nn()} title="눈여겨볼 공시 (코스피)">
+                <Section n={0} title="눈여겨볼 공시 (코스피)">
                   <ul className="space-y-1.5">
                     {data.official.map((f, i) => (
                       <li key={i} className="text-sm leading-relaxed">
