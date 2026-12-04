@@ -431,7 +431,7 @@ export async function generateAndSave(opts: { date?: string; force?: boolean } =
       ? `[MY PB] ${date} 브리핑이 자동 게시됐습니다.`
       : `[MY PB] ${date} 브리핑 초안이 준비됐습니다.${clean ? "" : ` 확인 필요: 숫자 ${content.review.unverifiedNumbers.length}건, 표현 ${content.review.bannedPhrases.length}건.`} /admin 에서 확인 후 게시하세요.`,
   );
-  return { date, status: autoPublish ? "published" : "draft", cards: content.cards.length, review: content.review };
+  return { date, status: autoPublish || existing?.status === "published" ? "published" : "draft", cards: content.cards.length, review: content.review };
 }
 
 export async function notify(text: string) {
