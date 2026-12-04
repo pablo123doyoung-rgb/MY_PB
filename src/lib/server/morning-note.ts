@@ -440,7 +440,7 @@ review는 어제 노트가 있을 때만 씁니다(없으면 빈 배열). calend
 
 출력 JSON 형식:
 ${NOTE_SCHEMA}`,
-      { model, maxTokens: 20_000, timeoutMs: 420_000, cachedContext: context },
+      { model, maxTokens: 40_000, timeoutMs: 600_000, cachedContext: context },
     );
     usage.draft = draft.usage;
     stages.push(`초안 ${draft.model}`);
@@ -465,7 +465,7 @@ ${NOTE_SCHEMA}`,
 ${JSON.stringify(draft.data)}
 
 출력: { "final": (초안과 같은 JSON 형식의 최종본), "editorNotes": ["무엇을 왜 고쳤는지 3~8개, 짧게"] }`,
-        { model, maxTokens: 24_000, timeoutMs: 480_000, cachedContext: context },
+        { model, maxTokens: 48_000, timeoutMs: 720_000, cachedContext: context },
       );
       usage.edit = edit.usage;
       raw = edit.data.final ?? draft.data;

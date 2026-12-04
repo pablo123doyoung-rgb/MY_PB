@@ -11,7 +11,7 @@ export async function llmJson<T>(tier: "main" | "fast", system: string, user: st
   if (useClaude) {
     const model = opts?.model ?? (tier === "main" ? process.env.CLAUDE_MODEL?.trim() || "claude-sonnet-5-5" : "claude-haiku-5-5");
     try {
-      return await claudeJson<T>(system, user, { model, maxTokens: opts?.maxTokens ?? (tier === "main" ? 16_000 : 4_000) });
+      return await claudeJson<T>(system, user, { model, maxTokens: opts?.maxTokens ?? (tier === "main" ? 32_000 : 12_000), timeoutMs: tier === "main" ? 420_000 : 240_000 });
     } catch (e) {
       const msg = (e as Error).message;
       const fallback = /credit|balance|billing/i.test(msg)

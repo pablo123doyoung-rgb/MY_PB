@@ -209,7 +209,7 @@ ${(sectorPicks ?? []).slice(0, 20).map((p) => `- ${p.headline} — ${p.comment}`
 [종목별 재료] (재무 금액 단위: 억원, YoY는 전년 같은 분기 대비 %)
 ${JSON.stringify(items.map(({ ticker, name, fin, filings, news, headlines }) => ({ ticker, name, 재무: fin, 최근공시: filings, 관련뉴스: news, 국내기사제목: headlines })))}`;
 
-      const { data: raw, model } = await llmJson<Raw>("fast", SYSTEM, user, { maxTokens: 12_000, model: process.env.STOCK_PB_MODEL?.trim() || "claude-sonnet-5-5" });
+      const { data: raw, model } = await llmJson<Raw>("fast", SYSTEM, user, { maxTokens: 24_000, model: process.env.STOCK_PB_MODEL?.trim() || "claude-sonnet-5-5" });
       results.model = model;
       const bad = checker(user);
       const now = new Date().toISOString();
