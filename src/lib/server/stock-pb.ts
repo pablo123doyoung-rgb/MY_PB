@@ -61,6 +61,7 @@ const SYSTEM = `당신은 개인투자자를 위한 PB "MY PB"의 섹터 담당 
 - reasons는 2~4개. kind는 실적 / 공시 / 뉴스 / 매크로 / 수급 중 하나. 실적 근거에는 입력의 재무 숫자(%)를 인용하고, 금액은 1조원(=10,000억원) 이상이면 "195.3조원"처럼 조 단위 소수 첫째 자리로, 그 미만은 "8,450억원"처럼 씁니다. 숫자를 너무 많이 나열하지 말고 판단에 중요한 2~3개만 고릅니다.
 - 입력에 없는 숫자(주가, 목표가, PER 등)는 쓰지 않습니다. 재무가 없으면 실적 근거를 쓰지 않습니다.
 - 뉴스는 이미 요약된 PB 코멘트이므로 사실을 과장하지 않습니다.
+- 국내기사제목은 최근 3일 국내 경제·증권 매체 기사 제목입니다. 제목을 그대로 옮기지 말고, 제목에서 확실한 사실만 '~라는 보도'처럼 자기 말로 씁니다. 언론사 이름은 쓰지 않습니다. 시황 나열형 기사(오늘의 특징주 등)는 근거로 쓰지 않습니다.
 - [오늘 모닝 노트]가 있으면 하우스 뷰로 존중합니다. 노트가 이 섹터·종목에 준 방향과 다르게 판단하려면 그 이유를 reasons에 분명히 씁니다. 노트의 이슈가 이 종목에 닿으면 kind "매크로" 또는 "뉴스"로 연결해서 씁니다.
 - risks 1~2개, checkpoints 1~2개(다음에 확인할 지표·이벤트), invalidation 한 문장(이 판단이 틀리는 조건).
 - headline은 30자 안팎 한 줄 결론. 매수·매도 지시, 단정, 수익 보장 표현 금지. 조건형으로 씁니다.
@@ -107,10 +108,17 @@ export function kstToday() {
 async function sectorInputs(stocks: UniverseStock[], fins: Map<string, FinSummary>) {
   const c = db()!;
   const tickers = stocks.map((s) => s.ticker);
-  const [{ data: filings }, { data: picks }] = await Promise.all([
+  const [{ data: filings }, { data: picks }, { data: krNews }] = await Promise.all([
     c.from("filings").select("ticker,title,filed_at").in("ticker", tickers).gte("filed_at", new Date(Date.now() - 14 * 86_400_000).toISOString()).order("filed_at", { ascending: false }).limit(200),
     c.from("news_picks").select("headline,comment,tickers,impact,picked_at").gte("picked_at", new Date(Date.now() - 3 * 86_400_000).toISOString()).order("picked_at", { ascending: false }).limit(150),
+    c.from("news_items").select("title,published_at,meta").eq("source", "kr_rss").gte("published_at", new Date(Date.now() - 3 * 86_400_000).toISOString()).order("published_at", { ascending: false }).limit(2000),
   ]);
+  // 종목명이 제목에 들어간 국내 기사 (짧은 이름은 앞뒤가 글자가 아닐 때만)
+  const mentions = (name: string) => {
+    const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const re = name.length <= 3 ? new RegExp(`(^|[^가-힣A-Za-z0-9])${esc}([^가-힣A-Za-z0-9]|$)`) : new RegExp(esc);
+    return (krNews ?? []).filter((n) => re.test(n.title)).slice(0, 5).map((n) => `${String(n.published_at).slice(5, 10)} ${n.title}`);
+  };
   const names = stocks.map((s) => s.name);
   const relevant = (picks ?? []).filter((p) => (p.tickers as string[]).some((t) => tickers.includes(t)) || names.some((n) => p.headline.includes(n)));
   return stocks.map((s) => ({
@@ -119,6 +127,7 @@ async function sectorInputs(stocks: UniverseStock[], fins: Map<string, FinSummar
     fin: fins.get(s.ticker) ?? null,
     filings: (filings ?? []).filter((f) => f.ticker === s.ticker).slice(0, 6).map((f) => `${String(f.filed_at).slice(0, 10)} ${f.title}`),
     news: relevant.filter((p) => (p.tickers as string[]).includes(s.ticker) || p.headline.includes(s.name)).slice(0, 4).map((p) => `${p.headline} — ${p.comment}`),
+    headlines: mentions(s.name),
   }));
 }
 
@@ -198,7 +207,7 @@ ${noteFor(sector, stocks.map((x) => x.ticker))}
 ${(sectorPicks ?? []).slice(0, 20).map((p) => `- ${p.headline} — ${p.comment}`).join("\n")}
 
 [종목별 재료] (재무 금액 단위: 억원, YoY는 전년 같은 분기 대비 %)
-${JSON.stringify(items.map(({ ticker, name, fin, filings, news }) => ({ ticker, name, 재무: fin, 최근공시: filings, 관련뉴스: news })))}`;
+${JSON.stringify(items.map(({ ticker, name, fin, filings, news, headlines }) => ({ ticker, name, 재무: fin, 최근공시: filings, 관련뉴스: news, 국내기사제목: headlines })))}`;
 
       const { data: raw, model } = await llmJson<Raw>("fast", SYSTEM, user, { maxTokens: 12_000, model: process.env.STOCK_PB_MODEL?.trim() || "claude-sonnet-5-5" });
       results.model = model;

@@ -8,6 +8,7 @@ import { cn, fmtDate } from "@/lib/utils";
 import { EmptyState, ErrorState, Panel } from "@/components/common/primitives";
 import { SkeletonLines } from "@/components/ui/skeleton";
 import { PrivateQuote } from "./private-quote";
+import { quoteUrl } from "@/components/common/price-cell";
 
 export type Position = "accumulate" | "hold" | "reduce";
 export const POSITION_LABEL: Record<Position, string> = { accumulate: "비중 확대 관점", hold: "보유·관망", reduce: "비중 축소 관점" };
@@ -236,6 +237,9 @@ export function PBDetail({ ticker }: { ticker: string }) {
               {meta?.sector} · <span className="num">{ticker}</span>
             </p>
             <h1 className="mt-0.5 text-2xl font-bold tracking-[-0.02em] text-fg">{meta?.name ?? ticker}</h1>
+            <a href={quoteUrl(ticker, "KR")} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-fg-muted hover:text-fg hover:underline">
+              현재가·차트 보기 <ExternalLink className="size-3" aria-hidden />
+            </a>
             <PrivateQuote ticker={ticker} />
           </div>
           {l && (

@@ -5,6 +5,7 @@ import { getJson, type Collector } from "./types";
  * 뉴스·이슈 신호 수집. 기사 본문은 가져오지 않고 제목·주소·시각만 저장합니다.
  * - 연준(Fed) 보도자료·연설 RSS: 미국 정부 공개 자료
  * - GDELT DOC 2.0: 전 세계 뉴스 색인 (무료, 출처 고지 조건) — 그날의 이슈를 잡는 용도
+ * - 국내 경제·증권 매체가 공개하는 RSS: 제목·링크·시각(·짧은 요약)만. 네이버 증권에 올라오는 기사의 원 매체들
  * 화면에는 기사 제목을 그대로 옮기지 않고, AI가 쓴 MY PB 해설의 재료로만 씁니다.
  */
 
@@ -49,6 +50,72 @@ function decode(s: string) {
 function tag(block: string, name: string) {
   const m = block.match(new RegExp(`<${name}[^>]*>([\\s\\S]*?)</${name}>`, "i"));
   return m ? decode(m[1]) : "";
+}
+
+/** 국내 경제·증권 매체 공개 RSS. 응답이 없는 피드는 건너뜀 (경고만 남김) */
+const KR_FEEDS: { url: string; publisher: string; topic: string }[] = [
+  { url: "https://www.hankyung.com/feed/finance", publisher: "한국경제", topic: "kr_stock" },
+  { url: "https://www.hankyung.com/feed/economy", publisher: "한국경제", topic: "kr_econ" },
+  { url: "https://www.hankyung.com/feed/international", publisher: "한국경제", topic: "kr_global" },
+  { url: "https://www.mk.co.kr/rss/50200011/", publisher: "매일경제", topic: "kr_stock" },
+  { url: "https://www.mk.co.kr/rss/30100041/", publisher: "매일경제", topic: "kr_econ" },
+  { url: "https://www.yna.co.kr/rss/economy.xml", publisher: "연합뉴스", topic: "kr_econ" },
+  { url: "https://www.yna.co.kr/rss/market.xml", publisher: "연합뉴스", topic: "kr_stock" },
+  { url: "http://rss.edaily.co.kr/stock_news.xml", publisher: "이데일리", topic: "kr_stock" },
+  { url: "https://www.fnnews.com/rss/r20/fn_realnews_stock.xml", publisher: "파이낸셜뉴스", topic: "kr_stock" },
+  { url: "https://rss.mt.co.kr/mt_news_stock.xml", publisher: "머니투데이", topic: "kr_stock" },
+  { url: "https://www.asiae.co.kr/rss/stock.htm", publisher: "아시아경제", topic: "kr_stock" },
+  { url: "https://rss.etoday.co.kr/eto/market_news.xml", publisher: "이투데이", topic: "kr_stock" },
+  { url: "https://www.newsis.com/RSS/economy.xml", publisher: "뉴시스", topic: "kr_econ" },
+  { url: "https://biz.chosun.com/arc/outboundfeeds/rss/category/stock/?outputType=xml", publisher: "조선비즈", topic: "kr_stock" },
+];
+
+async function fetchKrFeeds(): Promise<{ rows: NewsRow[]; warnings: string[]; ok: string[] }> {
+  const rows: NewsRow[] = [];
+  const warnings: string[] = [];
+  const ok: string[] = [];
+  const since = Date.now() - 3 * 86_400_000;
+  await Promise.all(
+    KR_FEEDS.map(async (f) => {
+      try {
+        const res = await fetch(f.url, {
+          headers: { "User-Agent": "Mozilla/5.0 (compatible; MYPB-Briefing/1.0)", Accept: "application/rss+xml, application/xml, text/xml" },
+          signal: AbortSignal.timeout(15_000),
+          cache: "no-store",
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const buf = new Uint8Array(await res.arrayBuffer());
+        const head = new TextDecoder("ascii").decode(buf.slice(0, 200));
+        const charset = /encoding=["']?(euc-kr|ks_c_5601-1987|cp949)/i.test(head) || /euc-kr/i.test(res.headers.get("content-type") ?? "") ? "euc-kr" : "utf-8";
+        const xml = new TextDecoder(charset).decode(buf);
+        let n = 0;
+        for (const item of xml.match(/<item[\s>][\s\S]*?<\/item>/g) ?? []) {
+          const title = tag(item, "title").replace(/\s+/g, " ").trim();
+          const link = (tag(item, "link") || tag(item, "guid")).trim();
+          const pub = Date.parse(tag(item, "pubDate") || tag(item, "dc:date"));
+          if (!title || !link || (Number.isFinite(pub) && pub < since)) continue;
+          const desc = tag(item, "description").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+          rows.push({
+            source: "kr_rss",
+            external_id: link.slice(0, 500),
+            title,
+            url: link,
+            publisher: f.publisher,
+            lang: "ko",
+            topic: f.topic,
+            published_at: new Date(Number.isFinite(pub) ? pub : Date.now()).toISOString(),
+            meta: desc ? { description: desc } : {},
+          });
+          n++;
+        }
+        if (n) ok.push(`${f.publisher}(${f.topic}) ${n}`);
+        else warnings.push(`${f.publisher} ${f.topic}: 기사 없음`);
+      } catch (e) {
+        warnings.push(`${f.publisher} ${f.topic}: ${(e as Error).message}`);
+      }
+    }),
+  );
+  return { rows, warnings, ok };
 }
 
 async function fetchFed(): Promise<{ rows: NewsRow[]; warnings: string[] }> {
@@ -219,22 +286,22 @@ async function fetchGdeltFiles(): Promise<{ rows: NewsRow[]; warnings: string[] 
 
 export const news: Collector = {
   name: "news",
-  label: "뉴스·이슈 신호 (연준 발표·GDELT)",
+  label: "뉴스·이슈 신호 (국내 매체·연준·GDELT)",
   missing: () => null, // 키 필요 없음
   async run() {
     // 원본 파일을 먼저 쓰고, 아무것도 못 받았을 때만 검색 API로 보충
-    const [fed, files] = await Promise.all([fetchFed(), fetchGdeltFiles()]);
+    const [fed, files, kr] = await Promise.all([fetchFed(), fetchGdeltFiles(), fetchKrFeeds()]);
     const gdelt = files.rows.length ? files : await fetchGdelt();
     if (files.rows.length === 0) gdelt.warnings.unshift(...files.warnings);
     // 같은 주소 중복 제거
     const seen = new Set<string>();
-    const rows = [...fed.rows, ...gdelt.rows].filter((r) => {
+    const rows = [...fed.rows, ...kr.rows, ...gdelt.rows].filter((r) => {
       const k = `${r.source}|${r.external_id}`;
       if (seen.has(k)) return false;
       seen.add(k);
       return true;
     });
-    const warnings = [...fed.warnings, ...gdelt.warnings];
+    const warnings = [`국내 매체: ${kr.ok.join(", ") || "없음"}`, ...kr.warnings, ...fed.warnings, ...gdelt.warnings];
     if (rows.length === 0 && warnings.length) throw new Error(warnings.join(" / "));
     const { upsertChunks } = await import("../db");
     const n = rows.length ? await upsertChunks("news_items", rows, "source,external_id") : 0;

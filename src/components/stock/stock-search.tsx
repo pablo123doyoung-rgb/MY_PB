@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { PriceCell } from "@/components/common/price-cell";
 import { useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Search } from "lucide-react";
@@ -125,11 +126,10 @@ export function StockSearch() {
                     </Badge>
                     {s.sector}
                   </td>
-                  <td className="num py-2.5 text-right text-fg">{fmtPriceBare(s.price, s.currency)}</td>
-                  <td className="py-2.5 text-right">
-                    <Change pct={s.changePct} />
+                  <td className="py-2.5 text-right" colSpan={2}>
+                    <PriceCell s={s} />
                   </td>
-                  <td className="num py-2.5 text-right text-xs text-fg-muted">{fmtMarketCap(s.marketCap, s.currency)}</td>
+                  <td className="num py-2.5 text-right text-xs text-fg-muted">{s.priceHidden ? "–" : fmtMarketCap(s.marketCap, s.currency)}</td>
                   <td className="px-4 py-2.5">
                     <StancePill stance={stances.data?.[s.ticker]} />
                   </td>

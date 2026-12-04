@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { LiveSymbolChart } from "@/components/common/tradingview";
 import { universeByTicker } from "@/lib/kr-universe";
+import { PriceCell } from "@/components/common/price-cell";
 import { ChevronRight } from "lucide-react";
 import { stockService } from "@/lib/services";
 import { useAsync } from "@/hooks/use-async";
@@ -94,13 +95,19 @@ export function StockDetailView({ ticker }: { ticker: string }) {
               {d.aiView && <StancePill stance={d.aiView.stance} className="ml-1" />}
             </div>
             <p className="text-xs text-fg-subtle">{s.nameEn}</p>
-            <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <p className={cn("num text-[34px] font-semibold leading-none", s.change > 0 ? "text-up" : s.change < 0 ? "text-down" : "text-fg")}>
-                {fmtPriceBare(s.price, s.currency)}
-                <span className="ml-1 text-base font-normal text-fg-subtle">{s.currency === "KRW" ? "원" : "USD"}</span>
+            {s.priceHidden ? (
+              <p className="mt-3 text-sm text-fg-muted">
+                <PriceCell s={s} className="text-sm" /> {s.country === "US" ? "· 아래 실시간 차트에서도 볼 수 있어요" : ""}
               </p>
-              <Change value={s.change} pct={s.changePct} decimals={s.currency === "KRW" ? 0 : 2} className="text-base" />
-            </div>
+            ) : (
+              <div className="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <p className={cn("num text-[34px] font-semibold leading-none", s.change > 0 ? "text-up" : s.change < 0 ? "text-down" : "text-fg")}>
+                  {fmtPriceBare(s.price, s.currency)}
+                  <span className="ml-1 text-base font-normal text-fg-subtle">{s.currency === "KRW" ? "원" : "USD"}</span>
+                </p>
+                <Change value={s.change} pct={s.changePct} decimals={s.currency === "KRW" ? 0 : 2} className="text-base" />
+              </div>
+            )}
           </div>
           <div className="flex flex-wrap gap-2">
             <WatchButton ticker={s.ticker} name={s.name} />

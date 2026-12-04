@@ -1,17 +1,19 @@
 import { STOCKS } from "@/lib/mock/stocks";
+import { KR_UNIVERSE } from "@/lib/kr-universe";
 import { db } from "./db";
 import { notify } from "./generate";
 import { llmJson } from "./llm";
 
 /**
  * 30분마다: 새로 들어온 헤드라인 중 시장을 움직일 기사만 골라 PB 코멘트를 붙인다.
- * - 재료: news_items (GDELT 헤드라인·연준 발표). 네이버 검색 API 결과는 약관상 AI에 넣지 않는다.
+ * - 재료: news_items (국내 경제·증권 매체 RSS·GDELT 헤드라인·연준 발표). 네이버 검색 API 결과는 약관상 AI에 넣지 않는다.
  * - 화면에는 AI가 자기 말로 쓴 한 줄 요약 + PB 코멘트 + 원문 링크만 나간다.
  */
 
 const CATEGORIES = ["macro", "company", "industry", "policy", "market"] as const;
 const BANNED = ["무조건", "수익 보장", "보장합니다", "사세요", "파세요", "매수하세요", "매도하세요", "지금 사", "지금 팔"];
-const TICKERS = new Set(STOCKS.map((s) => s.ticker));
+const WATCH = [...KR_UNIVERSE.map((s) => ({ ticker: s.ticker, name: s.name })), ...STOCKS.filter((s) => s.country === "US").map((s) => ({ ticker: s.ticker, name: s.name }))];
+const TICKERS = new Set(WATCH.map((s) => s.ticker));
 
 type Raw = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
@@ -24,7 +26,8 @@ const SYSTEM = `당신은 개인투자자를 위한 PB "MY PB"의 뉴스 데스�
 - 연예·스포츠·사건사고·단순 시황 반복·광고성 기사는 제외
 - 같은 사건을 다룬 여러 기사는 하나로 묶고 가장 대표적인 것 하나의 id만 씀
 - [이미 다룬 이슈]와 같은 사건이면 새 사실이 없는 한 다시 고르지 않음
-- 중요한 게 없으면 빈 배열. 많아도 최대 6개
+- 국내 매체 기사(topic이 kr_로 시작)는 국내 종목·업종 이슈의 1차 재료. 시황 요약·종목 나열형 기사보다 실적·수주·정책·수급 변화를 우선
+- 중요한 게 없으면 빈 배열. 많아도 최대 8개
 
 [쓰는 방법]
 - headline: 헤드라인을 베끼지 말고 사실을 자기 말로 한 줄(40자 안팎)로 요약. 헤드라인에 없는 숫자나 사실을 지어내지 않음. 확실하지 않으면 '~했다는 보도' 처럼 씀
@@ -57,11 +60,11 @@ export async function runPulse() {
 
     const { data: items } = await c
       .from("news_items")
-      .select("id,source,topic,title,url,published_at")
+      .select("id,source,topic,title,url,published_at,meta")
       .gte("collected_at", since)
       .gte("published_at", new Date(Date.now() - 12 * 3600_000).toISOString())
       .order("published_at", { ascending: false })
-      .limit(300);
+      .limit(500);
 
     const seen = new Set<string>();
     const fresh = (items ?? []).filter((n) => {
@@ -69,7 +72,7 @@ export async function runPulse() {
       if (seen.has(k)) return false;
       seen.add(k);
       return true;
-    }).slice(0, 120);
+    }).slice(0, 200);
     if (fresh.length === 0) {
       await finish("ok", 0);
       return { picked: 0, reason: "새 헤드라인 없음" };
@@ -84,13 +87,13 @@ export async function runPulse() {
 
     const byId = new Map(fresh.map((n, i) => [`n${i}`, n]));
     const user = `[새 헤드라인] (id, topic, 시각, 제목)
-${fresh.map((n, i) => `n${i} | ${n.topic} | ${n.published_at} | ${n.title}`).join("\n")}
+${fresh.map((n, i) => `n${i} | ${n.topic} | ${n.published_at} | ${n.title}${(n.meta as { description?: string } | null)?.description ? ` — ${(n.meta as { description: string }).description.slice(0, 120)}` : ""}`).join("\n")}
 
 [이미 다룬 이슈 — 최근 24시간]
 ${(recent ?? []).map((r) => `${r.story_key}: ${r.headline}`).join("\n") || "(없음)"}
 
 [관심종목]
-${STOCKS.map((s) => `${s.ticker} ${s.name}`).join(", ")}`;
+${WATCH.map((s) => `${s.ticker} ${s.name}`).join(", ")}`;
 
     const { data: raw, model } = await llmJson<Raw>("fast", SYSTEM, user);
     const rows = (Array.isArray(raw.picks) ? raw.picks : [])
@@ -115,7 +118,7 @@ ${STOCKS.map((s) => `${s.ticker} ${s.name}`).join(", ")}`;
         };
       })
       .filter((r: unknown) => r !== null)
-      .slice(0, 6) as Record<string, unknown>[];
+      .slice(0, 8) as Record<string, unknown>[];
 
     if (rows.length) {
       const { error } = await c.from("news_picks").upsert(rows, { onConflict: "story_key", ignoreDuplicates: true });

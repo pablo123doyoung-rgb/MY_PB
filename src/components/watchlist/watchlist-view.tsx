@@ -1,17 +1,17 @@
 "use client";
 
 import Link from "next/link";
+import { PriceCell } from "@/components/common/price-cell";
 import { useEffect, useState } from "react";
 import { FolderPlus, Pencil, Plus, Trash2, X } from "lucide-react";
 import type { StockSummary } from "@/lib/types";
 import { stockService } from "@/lib/services";
 import { useAsync } from "@/hooks/use-async";
 import { useWatchlist } from "@/hooks/use-watchlist";
-import { cn, fmtDate, fmtPct, fmtPriceBare, STANCE_LABEL } from "@/lib/utils";
+import { cn, fmtDate, fmtPct } from "@/lib/utils";
 import { Change, EmptyState, ErrorState, Importance, MetaLine, Panel } from "@/components/common/primitives";
-import { StancePill } from "@/components/common/stance";
 import { NewsList } from "@/components/common/news-list";
-import { AskPBLink } from "@/components/common/actions";
+import { POSITION_LABEL, PositionBadge, type Position } from "@/components/pb/pb-views";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/input";
 import { SkeletonLines } from "@/components/ui/skeleton";
@@ -75,15 +75,26 @@ export function WatchlistView() {
   const tickers = mounted ? group.tickers : [];
   const key = tickers.join(",");
   const stocks = useAsync(() => stockService.list(tickers), [key]);
-  const stances = useAsync(() => stockService.stances(tickers), [key]);
+  // 실제 PB 포지션 (오늘 아침 판단)
+  const positions = useAsync(async () => {
+    const r = await fetch("/api/live/pb", { cache: "no-store" });
+    const j = (await r.json()) as { stocks: { ticker: string; position: Position }[] };
+    return Object.fromEntries(j.stocks.map((x) => [x.ticker, x.position])) as Record<string, Position>;
+  }, []);
   const events = useAsync(() => stockService.upcomingEvents(tickers), [key]);
 
   const list = stocks.data?.data ?? [];
-  const up = list.filter((s) => s.changePct > 0).length;
-  const avg = list.length ? list.reduce((a, s) => a + s.changePct, 0) / list.length : 0;
-  const best = [...list].sort((a, b) => b.changePct - a.changePct)[0];
-  const worst = [...list].sort((a, b) => a.changePct - b.changePct)[0];
-  const stanceCounts = Object.values(stances.data ?? {}).reduce<Record<string, number>>((m, s) => (s ? ((m[s] = (m[s] ?? 0) + 1), m) : m), {});
+  // 등락 요약은 실제 시세가 있을 때만 (개인 모드)
+  const priced = list.filter((s) => !s.priceHidden);
+  const up = priced.filter((s) => s.changePct > 0).length;
+  const avg = priced.length ? priced.reduce((a, s) => a + s.changePct, 0) / priced.length : 0;
+  const best = [...priced].sort((a, b) => b.changePct - a.changePct)[0];
+  const worst = [...priced].sort((a, b) => a.changePct - b.changePct)[0];
+  const posCounts = list.reduce<Record<string, number>>((m, s) => {
+    const p = positions.data?.[s.ticker];
+    if (p) m[p] = (m[p] ?? 0) + 1;
+    return m;
+  }, {});
 
   if (!mounted) return <SkeletonLines lines={10} />;
 
@@ -160,9 +171,10 @@ export function WatchlistView() {
                   <thead className="text-left text-2xs text-fg-subtle">
                     <tr className="border-b border-line">
                       <th className="px-4 py-2 font-medium">종목</th>
-                      <th className="py-2 text-right font-medium">현재가</th>
-                      <th className="py-2 text-right font-medium">등락률</th>
-                      <th className="px-4 py-2 font-medium">AI 스탠스</th>
+                      <th className="py-2 text-right font-medium" colSpan={2}>
+                        시세
+                      </th>
+                      <th className="px-4 py-2 font-medium">오늘 PB 판단</th>
                       <th className="py-2 font-medium">그룹 이동</th>
                       <th className="w-10" />
                     </tr>
@@ -171,16 +183,23 @@ export function WatchlistView() {
                     {list.map((s) => (
                       <tr key={s.ticker} className="hover:bg-surface-2">
                         <td className="px-4 py-2.5">
-                          <Link href={`/stocks/${s.ticker}/`} className="font-medium text-fg hover:text-accent">
+                          <Link href={`/pb/${s.ticker}/`} className="font-medium text-fg hover:text-accent">
                             {s.name}
                           </Link>
                           <span className="num ml-1.5 text-2xs text-fg-subtle">{s.ticker}</span>
                         </td>
-                        <td className="num py-2.5 text-right text-fg">{fmtPriceBare(s.price, s.currency)}</td>
-                        <td className="py-2.5 text-right">
-                          <Change pct={s.changePct} />
+                        <td className="py-2.5 text-right" colSpan={2}>
+                          <PriceCell s={s} />
                         </td>
-                        <td className="px-4 py-2.5">{stances.loading ? <span className="text-2xs text-fg-subtle">…</span> : <StancePill stance={stances.data?.[s.ticker]} />}</td>
+                        <td className="px-4 py-2.5">
+                          {positions.data?.[s.ticker] ? (
+                            <Link href={`/pb/${s.ticker}/`}>
+                              <PositionBadge p={positions.data[s.ticker]} />
+                            </Link>
+                          ) : (
+                            <span className="text-2xs text-fg-subtle">–</span>
+                          )}
+                        </td>
                         <td className="py-2.5">
                           <Select value={group.id} onChange={(e) => wl.moveTicker(s.ticker, group.id, e.target.value)} aria-label={`${s.name} 그룹 이동`} className="h-7 text-xs">
                             {wl.groups.map((g) => (
@@ -215,27 +234,30 @@ export function WatchlistView() {
               <p className="text-sm text-fg-subtle">종목을 추가하면 브리핑이 생성됩니다.</p>
             ) : (
               <div className="space-y-3 text-[13.5px] leading-[1.75] text-fg-muted">
-                <p>
-                  <span className="font-semibold text-fg">{group.name}</span> {list.length}종목 중 <span className="font-semibold text-up">{up}종목 상승</span>, 평균 등락률은{" "}
-                  <span className={cn("num font-semibold", avg >= 0 ? "text-up" : "text-down")}>{fmtPct(avg)}</span>입니다.
-                  {best && worst && best.ticker !== worst.ticker && (
-                    <>
-                      {" "}
-                      가장 강한 종목은 {best.name}(<span className="num">{fmtPct(best.changePct)}</span>), 가장 약한 종목은 {worst.name}(<span className="num">{fmtPct(worst.changePct)}</span>)입니다.
-                    </>
-                  )}
-                </p>
-                {Object.keys(stanceCounts).length > 0 && (
+                {priced.length > 0 && (
                   <p>
-                    AI 스탠스 분포:{" "}
-                    {Object.entries(stanceCounts)
-                      .map(([k, v]) => `${STANCE_LABEL[k as keyof typeof STANCE_LABEL]} ${v}`)
-                      .join(", ")}
-                    . 반도체 등 특정 업종에 종목이 몰려 있다면 같은 변수에 함께 흔들릴 수 있다는 점을 염두에 두세요.
+                    <span className="font-semibold text-fg">{group.name}</span> {priced.length}종목 중 <span className="font-semibold text-up">{up}종목 상승</span>, 평균 등락률은{" "}
+                    <span className={cn("num font-semibold", avg >= 0 ? "text-up" : "text-down")}>{fmtPct(avg)}</span>입니다.
+                    {best && worst && best.ticker !== worst.ticker && (
+                      <>
+                        {" "}
+                        가장 강한 종목은 {best.name}(<span className="num">{fmtPct(best.changePct)}</span>), 가장 약한 종목은 {worst.name}(<span className="num">{fmtPct(worst.changePct)}</span>)입니다.
+                      </>
+                    )}
                   </p>
                 )}
-                <AskPBLink context={{ type: "general", id: group.id, label: `관심종목 ${group.name}` }} question={`내 관심종목(${list.map((s) => s.name).join(", ")})을 PB 관점에서 점검해주세요.`} label="AI PB에게 점검 받기" variant="outline" />
-                <p className="text-2xs text-fg-subtle">시세·스탠스 기반 자동 요약 (Demo)</p>
+                {Object.keys(posCounts).length > 0 ? (
+                  <p>
+                    오늘 아침 PB 판단:{" "}
+                    {(["accumulate", "hold", "reduce"] as Position[])
+                      .filter((k) => posCounts[k])
+                      .map((k) => `${POSITION_LABEL[k]} ${posCounts[k]}`)
+                      .join(", ")}
+                    . 같은 업종에 종목이 몰려 있으면 같은 변수에 함께 흔들릴 수 있습니다.
+                  </p>
+                ) : (
+                  <p>국내 주요 종목을 담으면 오늘 아침 PB 판단을 함께 보여 드립니다.</p>
+                )}
               </div>
             )}
           </Panel>

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { universeByTicker } from "@/lib/kr-universe";
 import { ALL_TICKERS, stockName } from "@/lib/services/registry";
 import { StockDetailView } from "@/components/stock/stock-detail-view";
 
@@ -18,6 +19,8 @@ export async function generateMetadata({ params }: { params: Promise<{ ticker: s
 
 export default async function StockPage({ params }: { params: Promise<{ ticker: string }> }) {
   const { ticker } = await params;
+  // 국내 주요 종목은 실데이터로 매일 갱신되는 종목 PB 화면으로
+  if (universeByTicker.has(ticker)) redirect(`/pb/${ticker}/`);
   if (!stockName(ticker)) notFound();
   return <StockDetailView ticker={ticker} />;
 }

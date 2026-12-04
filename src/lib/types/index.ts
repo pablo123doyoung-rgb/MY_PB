@@ -152,6 +152,8 @@ export interface StockSummary {
   updatedAt: ISODateTime;
   /** 상세 AI 분석 데이터 보유 여부 */
   hasAnalysis: boolean;
+  /** true면 공개 화면에 시세를 보여 줄 권리가 없어 숫자 대신 외부 시세 링크를 보여 줌 */
+  priceHidden?: boolean;
 }
 
 export interface StockProfile {

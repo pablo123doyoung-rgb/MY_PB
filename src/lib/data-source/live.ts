@@ -124,7 +124,8 @@ const privatePrices = () => getOnce<{ asOf: string | null; prices: Record<string
 
 function overlay(s: StockSummary, px: Record<string, PrivPrice> | undefined): StockSummary {
   const p = s.country === "KR" ? px?.[s.ticker] : undefined;
-  if (!p) return s;
+  // 실제 시세가 없으면(공개 방문자) 예시 숫자 대신 외부 시세 링크를 보여 주도록 표시
+  if (!p) return { ...s, priceHidden: true };
   return {
     ...s,
     price: p.close,
@@ -144,24 +145,23 @@ export const liveDataSource: DataSource = {
 
   async getPopularStocks() {
     const [m, px] = await Promise.all([mockDataSource.getPopularStocks(), privatePrices()]);
-    if (!px?.asOf) return m;
-    return { data: m.data.map((s) => overlay(s, px.prices)), meta: pxMeta(px.asOf) };
+    return { data: m.data.map((s) => overlay(s, px?.prices)), meta: px?.asOf ? pxMeta(px.asOf) : m.meta };
   },
 
   async getStocks(tickers) {
     const [m, px] = await Promise.all([mockDataSource.getStocks(tickers), privatePrices()]);
-    if (!px?.asOf) return m;
-    return { data: m.data.map((s) => overlay(s, px.prices)), meta: pxMeta(px.asOf) };
+    return { data: m.data.map((s) => overlay(s, px?.prices)), meta: px?.asOf ? pxMeta(px.asOf) : m.meta };
   },
 
   async searchStocks(q, limit) {
     const [m, px] = await Promise.all([mockDataSource.searchStocks(q, limit), privatePrices()]);
-    return px?.asOf ? m.map((s) => overlay(s, px.prices)) : m;
+    return m.map((s) => overlay(s, px?.prices));
   },
 
   async getStockDetail(ticker) {
     const [m, px] = await Promise.all([mockDataSource.getStockDetail(ticker), privatePrices()]);
-    if (!m || !px?.asOf || !px.prices[ticker]) return m;
+    if (!m) return m;
+    if (!px?.asOf || !px.prices[ticker]) return { ...m, data: { ...m.data, summary: overlay(m.data.summary, undefined), high52w: null, low52w: null } };
     const hist = await getOnce<{ high52: number | null; low52: number | null }>(`/api/private/prices?ticker=${ticker}&days=365`);
     return {
       data: { ...m.data, summary: overlay(m.data.summary, px.prices), high52w: hist?.high52 ?? m.data.high52w, low52w: hist?.low52 ?? m.data.low52w },

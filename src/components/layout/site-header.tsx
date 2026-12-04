@@ -131,7 +131,7 @@ export function SiteHeader() {
 /** 모바일 하단 탭바 — 핵심 5개 메뉴 */
 export function MobileTabBar() {
   const pathname = usePathname();
-  const items = [NAV_ITEMS[0], NAV_ITEMS[1], NAV_ITEMS[3], NAV_ITEMS[7], NAV_ITEMS[8]];
+  const items = NAV_ITEMS.slice(0, 5);
   return (
     <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-surface/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden" aria-label="하단 메뉴">
       <ul className="grid grid-cols-5">
@@ -141,7 +141,7 @@ export function MobileTabBar() {
             <li key={n.href}>
               <Link href={n.href} aria-current={on ? "page" : undefined} className={cn("flex flex-col items-center gap-0.5 py-2 text-[10.5px]", on ? "text-fg" : "text-fg-subtle")}>
                 <n.icon className={cn("size-5", on && "stroke-[2.25]")} />
-                {n.label === "데일리 브리핑" ? "브리핑" : n.label === "종목 분석" ? "종목" : n.label}
+                {n.short ?? n.label}
               </Link>
             </li>
           );

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import { PriceCell } from "@/components/common/price-cell";
 import { useRouter } from "next/navigation";
 import { Search, X } from "lucide-react";
 import type { StockSummary } from "@/lib/types";
@@ -168,8 +169,7 @@ export function GlobalSearch({ className, autoFocus, onNavigate }: { className?:
                     </span>
                   </span>
                   <span className="text-right">
-                    <span className="num block text-sm text-fg">{fmtPriceBare(r.price, r.currency)}</span>
-                    <Change pct={r.changePct} className="text-2xs" />
+                    <PriceCell s={r} />
                   </span>
                 </li>
               ))}
