@@ -63,7 +63,6 @@ const KR_FEEDS: { url: string; publisher: string; topic: string }[] = [
   { url: "https://www.yna.co.kr/rss/market.xml", publisher: "연합뉴스", topic: "kr_stock" },
   { url: "http://rss.edaily.co.kr/stock_news.xml", publisher: "이데일리", topic: "kr_stock" },
   { url: "https://www.fnnews.com/rss/r20/fn_realnews_stock.xml", publisher: "파이낸셜뉴스", topic: "kr_stock" },
-  { url: "https://rss.mt.co.kr/mt_news_stock.xml", publisher: "머니투데이", topic: "kr_stock" },
   { url: "https://www.asiae.co.kr/rss/stock.htm", publisher: "아시아경제", topic: "kr_stock" },
   { url: "https://rss.etoday.co.kr/eto/market_news.xml", publisher: "이투데이", topic: "kr_stock" },
   { url: "https://www.newsis.com/RSS/economy.xml", publisher: "뉴시스", topic: "kr_econ" },
@@ -93,7 +92,8 @@ async function fetchKrFeeds(): Promise<{ rows: NewsRow[]; warnings: string[]; ok
           const title = tag(item, "title").replace(/\s+/g, " ").trim();
           const link = (tag(item, "link") || tag(item, "guid")).trim();
           const pub = Date.parse(tag(item, "pubDate") || tag(item, "dc:date"));
-          if (!title || !link || (Number.isFinite(pub) && pub < since)) continue;
+          // 날짜가 없거나 읽을 수 없는 기사는 버림 (오래된 기사가 '방금' 기사로 섞이는 것 방지), 미래 시각도 버림
+          if (!title || !link || !Number.isFinite(pub) || pub < since || pub > Date.now() + 3600_000) continue;
           const desc = tag(item, "description").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
           rows.push({
             source: "kr_rss",
@@ -103,7 +103,7 @@ async function fetchKrFeeds(): Promise<{ rows: NewsRow[]; warnings: string[]; ok
             publisher: f.publisher,
             lang: "ko",
             topic: f.topic,
-            published_at: new Date(Number.isFinite(pub) ? pub : Date.now()).toISOString(),
+            published_at: new Date(pub).toISOString(),
             meta: desc ? { description: desc } : {},
           });
           n++;
@@ -303,7 +303,13 @@ export const news: Collector = {
     });
     const warnings = [`국내 매체: ${kr.ok.join(", ") || "없음"}`, ...kr.warnings, ...fed.warnings, ...gdelt.warnings];
     if (rows.length === 0 && warnings.length) throw new Error(warnings.join(" / "));
-    const { upsertChunks } = await import("../db");
+    const { upsertChunks, db } = await import("../db");
+    // 예전에 날짜 없이 들어온 오래된 국내 기사 정리 (머니투데이 RSS는 과거 기사를 날짜 없이 내보내 제외함)
+    const c = db();
+    if (c) {
+      await c.from("news_items").delete().eq("source", "kr_rss").eq("publisher", "머니투데이");
+      await c.from("news_picks").delete().like("url", "%mt.co.kr/mtview.php?no=2025%");
+    }
     const n = rows.length ? await upsertChunks("news_items", rows, "source,external_id") : 0;
     return { rows: n, warnings };
   },
