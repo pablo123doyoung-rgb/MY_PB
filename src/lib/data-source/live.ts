@@ -235,17 +235,16 @@ export const liveDataSource: DataSource = {
     const t = await today();
     const live = t?.content?.cards ?? [];
     const liveDate = t?.content?.date;
-    if (!live.length || (q.date && q.date !== liveDate) || q.storylineId) return mockDataSource.getThoughtCards(q);
+    // 예시 카드는 섞지 않는다 (실제 날짜처럼 보이는 가짜 사건이 노출되지 않게)
+    if (!live.length || (q.date && q.date !== liveDate) || q.storylineId) return { data: [], meta: liveMeta(new Date().toISOString()) };
     const cards = live.filter((c) => !q.lens || c.lens === q.lens);
-    if (q.date) return { data: cards, meta: liveMeta(t!.content!.generatedAt) };
-    const mock = await mockDataSource.getThoughtCards(q);
-    return { data: [...cards, ...mock.data], meta: liveMeta(t!.content!.generatedAt) };
+    return { data: cards, meta: liveMeta(t!.content!.generatedAt) };
   },
 
   async getThoughtDates() {
-    const [t, mock] = await Promise.all([today(), mockDataSource.getThoughtDates()]);
+    const t = await today();
     const d = t?.content?.cards?.length ? t.content.date : null;
-    return d ? [d, ...mock.filter((x) => x !== d)] : mock;
+    return d ? [d] : [];
   },
 
   async getNews(query = {}) {

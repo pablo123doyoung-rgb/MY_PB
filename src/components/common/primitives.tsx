@@ -1,3 +1,4 @@
+import { universeByTicker } from "@/lib/kr-universe";
 import Link from "next/link";
 import { AlertTriangle, Database, Inbox, RotateCw } from "lucide-react";
 import type { DataMeta, Impact, Importance } from "@/lib/types";
@@ -199,8 +200,16 @@ export function Importance({ level, className }: { level: Importance; className?
 /* ───────── 기타 ───────── */
 
 export function StockChip({ ticker, name, className }: { ticker: string; name?: string; className?: string }) {
-  const label = name ?? stockName(ticker) ?? ticker;
+  const kr = universeByTicker.get(ticker);
+  const label = name ?? kr?.name ?? stockName(ticker) ?? ticker;
   const cls = cn("inline-flex items-center gap-1 rounded-sm border border-line px-1.5 py-0.5 text-xs text-fg-muted", className);
+  // 국내 주요 종목은 매일 갱신되는 종목 PB 화면으로
+  if (kr)
+    return (
+      <Link href={`/pb/${ticker}/`} className={cn(cls, "hover:border-accent hover:text-accent")}>
+        {label}
+      </Link>
+    );
   if (!hasStockPage(ticker))
     return (
       <span className={cls} title="상세 페이지 미제공 종목">

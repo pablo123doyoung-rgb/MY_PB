@@ -43,6 +43,13 @@ export function IndicatorTile({ it, className }: { it: Indicator; className?: st
   );
 }
 
+/** 홈에는 핵심 8개만 (전체는 마켓 화면) */
+const HOME_IDS = ["kospi", "kosdaq", "usdkrw", "us10y", "us2y", "kr3y", "wti", "usdjpy"];
+function pickHome<T extends { id: string }>(list: T[]) {
+  const picked = HOME_IDS.map((id) => list.find((x) => x.id === id)).filter((x): x is T => Boolean(x));
+  return picked.length >= 4 ? picked : list.slice(0, 8);
+}
+
 export function IndicatorGrid() {
   const { data, loading, error, reload } = useAsync(() => marketService.coreIndicators(), []);
   return (
@@ -51,16 +58,16 @@ export function IndicatorGrid() {
         {error ? (
           <ErrorState error={error} onRetry={reload} />
         ) : (
-          <div className="grid grid-cols-3 gap-px bg-line md:grid-cols-4 xl:grid-cols-6">
+          <div className="grid grid-cols-2 gap-px bg-line sm:grid-cols-4">
             {loading || !data
-              ? Array.from({ length: 12 }).map((_, i) => (
+              ? Array.from({ length: 8 }).map((_, i) => (
                   <div key={i} className="space-y-2 bg-surface px-3.5 py-3">
                     <Skeleton className="h-3 w-16" />
                     <Skeleton className="h-5 w-24" />
                     <Skeleton className="h-3 w-12" />
                   </div>
                 ))
-              : data.data.map((it) => (
+              : pickHome(data.data).map((it) => (
                   <Link key={it.id} href="/market/" className="group contents">
                     <IndicatorTile it={it} className="transition-colors group-hover:bg-surface-2" />
                   </Link>

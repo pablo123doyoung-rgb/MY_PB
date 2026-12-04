@@ -80,7 +80,7 @@ function seriesOf(obs: Obs[], source: string, series: string) {
 }
 
 /** 첫 화면 표시 순서 */
-const HOME_ORDER = ["kospi", "kosdaq", "usdkrw", "us10y", "us2y", "us2s10s", "krus10y", "fedfunds", "bokrate", "kr3y", "kr10y", "wti", "brent", "usdbroad"];
+const HOME_ORDER = ["kospi", "kosdaq", "usdkrw", "us10y", "us2y", "us2s10s", "krus10y", "kr3y", "kr10y", "bokrate", "fedfunds", "us3m", "us10yreal", "us10ybe", "wti", "brent", "usdjpy", "usdcny", "usdbroad"];
 
 export function buildIndicators(obs: Obs[]): Indicator[] {
   const out: Indicator[] = [];
