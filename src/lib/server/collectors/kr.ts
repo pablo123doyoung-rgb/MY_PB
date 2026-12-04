@@ -34,10 +34,11 @@ interface MultiRow {
   bfefrmtrm_amount?: string;
 }
 
-async function corpCodes(): Promise<Map<string, { corp: string; name: string }>> {
-  // 이전에 확인해 둔 고유번호가 있으면 재사용 (corpCode 파일은 크고 느림)
+async function corpCodes(warnings: string[]): Promise<Map<string, { corp: string; name: string }>> {
+  // 1) 이전에 확인해 둔 고유번호 재사용
   const { db } = await import("../db");
   const c = db();
+  const map = new Map<string, { corp: string; name: string }>();
   if (c) {
     const { data } = await c
       .from("observations")
@@ -46,26 +47,56 @@ async function corpCodes(): Promise<Map<string, { corp: string; name: string }>>
       .gte("observed_on", kstDate(-30))
       .order("observed_on", { ascending: false })
       .limit(2000);
-    const cached = new Map<string, { corp: string; name: string }>();
     for (const r of data ?? []) {
       const m = r.meta as { corp_code?: string; dart_name?: string };
-      if (m?.corp_code && !cached.has(r.series_id)) cached.set(r.series_id, { corp: m.corp_code, name: m.dart_name ?? "" });
-    }
-    if (KR_UNIVERSE.every((s) => cached.has(s.ticker))) return cached;
-    try {
-      return await downloadCorpCodes();
-    } catch (e) {
-      // 고유번호 파일이 느리거나 막히면: 이미 받은 공시(list.json)에 들어 있던 고유번호로 대신
-      const { data: f } = await c.from("filings").select("ticker,company,meta").eq("source", "dart").not("ticker", "is", null).limit(5000);
-      for (const r of f ?? []) {
-        const m = r.meta as { corp_code?: string } | null;
-        if (r.ticker && m?.corp_code && !cached.has(r.ticker)) cached.set(r.ticker, { corp: m.corp_code, name: r.company });
-      }
-      if (cached.size >= 20) return cached;
-      throw e;
+      if (m?.corp_code && !map.has(r.series_id)) map.set(r.series_id, { corp: m.corp_code, name: m.dart_name ?? "" });
     }
   }
-  return downloadCorpCodes();
+  const missing = () => KR_UNIVERSE.filter((s) => !map.has(s.ticker));
+  if (!missing().length) return map;
+
+  // 2) 최근 3개월 정기공시 목록(list.json)에서 종목코드↔고유번호 확인 — 상장사는 분기마다 보고서를 내므로 거의 다 잡힘.
+  //    (고유번호 전체 파일은 해외 서버에서 받기 너무 느려 쓰지 않음)
+  const want = new Set(missing().map((s) => s.ticker));
+  const bgn = compact(kstDate(-88));
+  const end = compact(kstDate(0));
+  for (const cls of ["Y", "K"]) {
+    let total = 1;
+    for (let page = 1; page <= total && want.size; page += 6) {
+      const pages = Array.from({ length: 6 }, (_, i) => page + i).filter((p) => p <= total || page === 1);
+      const results = await Promise.all(
+        pages.map((pg) =>
+          getJson<{ status: string; message: string; total_page?: number; list?: { corp_code: string; corp_name: string; stock_code: string }[] }>(
+            `https://opendart.fss.or.kr/api/list.json?${new URLSearchParams({ crtfc_key: env.dart!, bgn_de: bgn, end_de: end, pblntf_ty: "A", corp_cls: cls, page_no: String(pg), page_count: "100" })}`,
+            undefined,
+            30_000,
+          ).catch((e: Error) => ({ status: "err", message: e.message, total_page: undefined, list: undefined })),
+        ),
+      );
+      for (const r of results) {
+        if (r.status === "err") warnings.push(`고유번호 조회: ${r.message}`);
+        if (r.total_page) total = Math.min(r.total_page, 40);
+        for (const x of r.list ?? []) {
+          const t = x.stock_code?.trim();
+          if (t && want.has(t)) {
+            map.set(t, { corp: x.corp_code, name: x.corp_name });
+            want.delete(t);
+          }
+        }
+      }
+    }
+  }
+  if (!missing().length) return map;
+
+  // 3) 그래도 없으면 이미 받아 둔 수시공시의 고유번호
+  if (c) {
+    const { data: f } = await c.from("filings").select("ticker,company,meta").eq("source", "dart").not("ticker", "is", null).limit(5000);
+    for (const r of f ?? []) {
+      const m = r.meta as { corp_code?: string } | null;
+      if (r.ticker && m?.corp_code && !map.has(r.ticker)) map.set(r.ticker, { corp: m.corp_code, name: r.company });
+    }
+  }
+  return map;
 }
 
 async function downloadCorpCodes(): Promise<Map<string, { corp: string; name: string }>> {
@@ -90,7 +121,7 @@ export const dartFin: Collector = {
   missing: () => (env.dart ? null : "OPEN_DART_API_KEY 없음"),
   async run() {
     const warnings: string[] = [];
-    const codes = await corpCodes();
+    const codes = await corpCodes(warnings);
     const today = kstDate(0);
     const universe = KR_UNIVERSE.map((s) => ({ ...s, dart: codes.get(s.ticker) })).filter((s) => {
       if (!s.dart) warnings.push(`${s.name}(${s.ticker}) DART 미확인`);
