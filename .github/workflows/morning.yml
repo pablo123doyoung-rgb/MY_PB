@@ -7,14 +7,14 @@ on:
   workflow_dispatch:
     inputs:
       args:
-        description: "옵션: --no-force (이미 있는 오늘 브리핑 유지), --only=note 또는 --only=stock"
+        description: "옵션: --no-force, --only=brief|note|stock, --all(전 섹터), --dry(섹터 고르기만), --sectors=반도체"
         required: false
         default: ""
 
 jobs:
   morning:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -32,5 +32,6 @@ jobs:
           NEWS_LLM: ${{ vars.NEWS_LLM }}
           NOTE_MODEL: ${{ vars.NOTE_MODEL }}
           STOCK_PB_MODEL: ${{ vars.STOCK_PB_MODEL }}
+          BRIEF_MODEL: ${{ vars.BRIEF_MODEL }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_ALERT_CHAT_ID: ${{ secrets.TELEGRAM_ALERT_CHAT_ID }}

@@ -100,7 +100,7 @@ export function PBList() {
 
   const count = (p: Position) => data.stocks.filter((s) => s.position === p).length;
   const changed = data.stocks.filter((s) => s.previous && s.previous !== s.position).length;
-  const date = data.stocks[0]?.date;
+  const date = data.stocks.map((s) => s.date).sort().at(-1);
 
   return (
     <div className="space-y-5">
@@ -112,7 +112,7 @@ export function PBList() {
               ["accumulate", `비중 확대 ${count("accumulate")}`],
               ["hold", `보유·관망 ${count("hold")}`],
               ["reduce", `비중 축소 ${count("reduce")}`],
-              ["changed", `오늘 바뀜 ${changed}`],
+              ["changed", `최근 바뀜 ${changed}`],
             ] as const
           ).map(([k, l]) => (
             <button
@@ -130,7 +130,7 @@ export function PBList() {
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="종목·섹터 검색" className="h-9 w-full rounded-md border border-line-strong bg-surface pl-8 pr-3 text-sm" aria-label="종목·섹터 검색" />
         </label>
       </div>
-      {date && <p className="text-2xs text-fg-subtle">{fmtDate(date)} 아침 기준 · 매일 06시대 갱신</p>}
+      {date && <p className="text-2xs text-fg-subtle">최근 판단 {fmtDate(date)} · 새 공시·뉴스가 있는 섹터는 매일 아침 다시 판단하고, 나머지는 직전 판단을 유지합니다</p>}
 
       <div className="grid gap-4 lg:grid-cols-2">
         {grouped.map((g) => (

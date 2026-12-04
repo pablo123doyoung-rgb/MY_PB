@@ -2,7 +2,9 @@ import { KR_SECTORS, type UniverseStock } from "@/lib/kr-universe";
 import { db } from "./db";
 import { notify } from "./generate";
 import { loadFinancials, loadKrMarket, loadUniverse, type FinSummary } from "./kr-data";
+import { claudeBatch, claudeConfigured, usageCost } from "./claude";
 import { llmJson } from "./llm";
+import { KEY_FILING } from "./morning-note";
 import { buildMacroFacts, loadObservations } from "./market-data";
 
 /**
@@ -131,7 +133,21 @@ async function sectorInputs(stocks: UniverseStock[], fins: Map<string, FinSummar
   }));
 }
 
-export async function runStockPB(opts: { sectors?: string[]; skipDone?: boolean; budgetMs?: number; concurrency?: number } = {}) {
+export async function runStockPB(
+  opts: {
+    sectors?: string[];
+    skipDone?: boolean;
+    budgetMs?: number;
+    concurrency?: number;
+    /** true면 재료 변화와 상관없이 모든 섹터를 다시 판단 */
+    all?: boolean;
+    /** Batch API(50% 할인)로 돌린다 — 아침 GitHub 작업용 */
+    batch?: boolean;
+    batchWaitMs?: number;
+    /** 어떤 섹터를 다시 볼지만 계산하고 AI는 부르지 않음 */
+    dryRun?: boolean;
+  } = {},
+) {
   const startedAt = Date.now();
   const c = db();
   if (!c) throw new Error("Supabase 미설정");
@@ -169,29 +185,39 @@ export async function runStockPB(opts: { sectors?: string[]; skipDone?: boolean;
   const prevOf = new Map<string, string>();
   for (const r of prevRows ?? []) if (!prevOf.has(r.ticker)) prevOf.set(r.ticker, r.action);
 
-  const results = { sectors: 0, stocks: 0, failed: [] as string[], skipped: [] as string[], model: "" };
+  const results = {
+    mode: "sync",
+    sectors: 0,
+    stocks: 0,
+    failed: [] as string[],
+    skipped: [] as string[],
+    model: "",
+    picked: {} as Record<string, string>,
+    kept: [] as string[],
+    costUsd: 0,
+  };
   let sectors = (opts.sectors?.length ? opts.sectors : KR_SECTORS).filter((s) => universe.some((u) => u.sector === s));
+  if (!opts.sectors?.length && !opts.all) {
+    // 비용 절약: 새 재료가 있는 섹터만 다시 판단하고, 나머지는 직전 판단을 그대로 둔다
+    const picks = await pickChanged(sectors, universe, note);
+    results.picked = Object.fromEntries(picks);
+    results.kept = sectors.filter((s) => !picks.has(s));
+    sectors = sectors.filter((s) => picks.has(s));
+  }
   if (opts.skipDone) {
     // 오늘 이미 판단한 섹터는 건너뜀 (GitHub 작업과 Vercel 예비 작업이 겹쳐도 중복 호출 없음)
     const { data: done } = await c.from("stock_verdicts").select("ticker").like("ticker", "SECTOR:%").gte("created_at", `${date}T00:00:00+09:00`);
     const doneSet = new Set((done ?? []).map((r) => r.ticker.slice(7)));
     sectors = sectors.filter((s) => !doneSet.has(s));
   }
-  const queue = [...sectors];
-  const worker = async () => {
-    for (let sector = queue.shift(); sector; sector = queue.shift()) {
-      if (opts.budgetMs && Date.now() - startedAt > opts.budgetMs) {
-        results.skipped.push(sector);
-        continue;
-      }
-      await runSector(sector);
-    }
-  };
-  const runSector = async (sector: string) => {
+  if (opts.dryRun || sectors.length === 0) return results;
+
+  const pbModel = process.env.STOCK_PB_MODEL?.trim() || "claude-sonnet-5-5";
+
+  const buildUser = async (sector: string) => {
     const stocks = universe.filter((u) => u.sector === sector);
-    try {
-      const items = await sectorInputs(stocks, fins);
-      const user = `기준일: ${date}
+    const items = await sectorInputs(stocks, fins);
+    return `기준일: ${date}
 [섹터] ${sector}
 
 [국내 시장 — 한국은행 일별]
@@ -208,75 +234,173 @@ ${(sectorPicks ?? []).slice(0, 20).map((p) => `- ${p.headline} — ${p.comment}`
 
 [종목별 재료] (재무 금액 단위: 억원, YoY는 전년 같은 분기 대비 %)
 ${JSON.stringify(items.map(({ ticker, name, fin, filings, news, headlines }) => ({ ticker, name, 재무: fin, 최근공시: filings, 관련뉴스: news, 국내기사제목: headlines })))}`;
+  };
 
-      const { data: raw, model } = await llmJson<Raw>("fast", SYSTEM, user, { maxTokens: 24_000, model: process.env.STOCK_PB_MODEL?.trim() || "claude-sonnet-5-5" });
-      results.model = model;
-      const bad = checker(user);
-      const now = new Date().toISOString();
+  const save = async (sector: string, user: string, raw: Raw, model: string) => {
+    const stocks = universe.filter((u) => u.sector === sector);
+    results.model = model;
+    const bad = checker(user);
+    const now = new Date().toISOString();
 
-      const rows: Record<string, unknown>[] = [];
-      for (const st of Array.isArray(raw.stocks) ? raw.stocks : []) {
-        const meta = stocks.find((s) => s.ticker === str(st.ticker));
-        if (!meta) continue;
-        const reasons = (Array.isArray(st.reasons) ? st.reasons : [])
-          .map((r: Raw) => ({ kind: str(r.kind) || "근거", text: str(r.text) }))
-          .filter((r: { text: string }) => r.text && !bad(r.text))
-          .slice(0, 4);
-        // 입력에 없는 숫자가 든 한 줄 요약은 근거 첫 줄로 대신
-        const headline = str(st.headline) && !bad(str(st.headline)) ? str(st.headline) : (reasons[0]?.text ?? "");
-        const all = [headline, ...reasons.map((r: { text: string }) => r.text), ...strs(st.risks, 2), str(st.invalidation)].join(" ");
-        if (!headline || reasons.length === 0 || BANNED.some((b) => all.includes(b))) continue;
-        const p: StockPB = {
-          date,
-          ticker: meta.ticker,
-          name: meta.name,
-          sector,
-          position: pos(st.position),
-          headline,
-          reasons,
-          risks: strs(st.risks, 2).filter((x) => !bad(x)),
-          checkpoints: strs(st.checkpoints, 2).filter((x) => !bad(x)),
-          invalidation: bad(str(st.invalidation)) ? "" : str(st.invalidation),
-          confidence: st.confidence === "high" || st.confidence === "low" ? st.confidence : "medium",
-          fin: fins.get(meta.ticker) ?? null,
-          model,
-        };
-        rows.push({ ticker: p.ticker, action: p.position, previous: prevOf.get(p.ticker) ?? null, reason: p.headline, invalidation: p.invalidation || null, detail: p, created_at: now });
+    const rows: Record<string, unknown>[] = [];
+    for (const st of Array.isArray(raw.stocks) ? raw.stocks : []) {
+      const meta = stocks.find((s) => s.ticker === str(st.ticker));
+      if (!meta) continue;
+      const reasons = (Array.isArray(st.reasons) ? st.reasons : [])
+        .map((r: Raw) => ({ kind: str(r.kind) || "근거", text: str(r.text) }))
+        .filter((r: { text: string }) => r.text && !bad(r.text))
+        .slice(0, 4);
+      // 입력에 없는 숫자가 든 한 줄 요약은 근거 첫 줄로 대신
+      const headline = str(st.headline) && !bad(str(st.headline)) ? str(st.headline) : (reasons[0]?.text ?? "");
+      const all = [headline, ...reasons.map((r: { text: string }) => r.text), ...strs(st.risks, 2), str(st.invalidation)].join(" ");
+      if (!headline || reasons.length === 0 || BANNED.some((b) => all.includes(b))) continue;
+      const p: StockPB = {
+        date,
+        ticker: meta.ticker,
+        name: meta.name,
+        sector,
+        position: pos(st.position),
+        headline,
+        reasons,
+        risks: strs(st.risks, 2).filter((x) => !bad(x)),
+        checkpoints: strs(st.checkpoints, 2).filter((x) => !bad(x)),
+        invalidation: bad(str(st.invalidation)) ? "" : str(st.invalidation),
+        confidence: st.confidence === "high" || st.confidence === "low" ? st.confidence : "medium",
+        fin: fins.get(meta.ticker) ?? null,
+        model,
+      };
+      rows.push({ ticker: p.ticker, action: p.position, previous: prevOf.get(p.ticker) ?? null, reason: p.headline, invalidation: p.invalidation || null, detail: p, created_at: now });
+    }
+
+    const sec = (raw.sector ?? {}) as Raw;
+    if (str(sec.headline) && !bad(str(sec.headline))) {
+      const sentences = str(sec.comment).split(/(?<=[.다요])\s+/).filter((x) => x && !bad(x));
+      const sp: SectorPB = {
+        date,
+        sector,
+        position: pos(sec.position),
+        headline: str(sec.headline),
+        comment: sentences.join(" "),
+        drivers: strs(sec.drivers, 3).filter((x) => !bad(x)),
+        risks: strs(sec.risks, 2).filter((x) => !bad(x)),
+        leaders: strs(sec.leaders, 3).filter((t) => stocks.some((s) => s.ticker === t)),
+        model,
+      };
+      if (!BANNED.some((b) => `${sp.headline} ${sp.comment}`.includes(b))) {
+        rows.push({ ticker: `SECTOR:${sector}`, action: sp.position, previous: prevOf.get(`SECTOR:${sector}`) ?? null, reason: sp.headline, invalidation: null, detail: sp, created_at: now });
+        results.sectors++;
       }
+    }
 
-      const sec = (raw.sector ?? {}) as Raw;
-      if (str(sec.headline) && !bad(str(sec.headline))) {
-        const sentences = str(sec.comment).split(/(?<=[.다요])\s+/).filter((x) => x && !bad(x));
-        const sp: SectorPB = {
-          date,
-          sector,
-          position: pos(sec.position),
-          headline: str(sec.headline),
-          comment: sentences.join(" "),
-          drivers: strs(sec.drivers, 3).filter((x) => !bad(x)),
-          risks: strs(sec.risks, 2).filter((x) => !bad(x)),
-          leaders: strs(sec.leaders, 3).filter((t) => stocks.some((s) => s.ticker === t)),
-          model,
-        };
-        if (!BANNED.some((b) => `${sp.headline} ${sp.comment}`.includes(b))) {
-          rows.push({ ticker: `SECTOR:${sector}`, action: sp.position, previous: prevOf.get(`SECTOR:${sector}`) ?? null, reason: sp.headline, invalidation: null, detail: sp, created_at: now });
-          results.sectors++;
-        }
-      }
+    // 같은 날 다시 돌리면 덮어쓰기
+    const tickers = rows.map((r) => r.ticker as string);
+    if (tickers.length) {
+      await c.from("stock_verdicts").delete().in("ticker", tickers).gte("created_at", `${date}T00:00:00+09:00`);
+      const { error } = await c.from("stock_verdicts").insert(rows);
+      if (error) throw new Error(error.message);
+    }
+    results.stocks += rows.filter((r) => !(r.ticker as string).startsWith("SECTOR:")).length;
+  };
 
-      // 같은 날 다시 돌리면 덮어쓰기
-      const tickers = rows.map((r) => r.ticker as string);
-      if (tickers.length) {
-        await c.from("stock_verdicts").delete().in("ticker", tickers).gte("created_at", `${date}T00:00:00+09:00`);
-        const { error } = await c.from("stock_verdicts").insert(rows);
-        if (error) throw new Error(error.message);
+  let rest = [...sectors];
+
+  // 1) 배치(50% 할인): 아침 작업은 급하지 않으니 할인 요금으로
+  if (opts.batch && claudeConfigured() && pbModel.startsWith("claude")) {
+    results.mode = "batch";
+    try {
+      const users = new Map<string, string>();
+      for (const s of rest) users.set(s, await buildUser(s));
+      const ids = rest.map((s, i) => [`s${i}`, s] as const);
+      const out = await claudeBatch<Raw>(
+        ids.map(([id, s]) => ({ id, system: SYSTEM, user: users.get(s)!, model: pbModel, maxTokens: 24_000 })),
+        { maxWaitMs: opts.batchWaitMs ?? 40 * 60_000, log: (m) => console.log(m) },
+      );
+      results.mode = `batch(${out.status})`;
+      const left: string[] = [];
+      for (const [id, s] of ids) {
+        const r = out.results.get(id);
+        results.costUsd += usageCost(pbModel, r?.usage, true);
+        if (r?.data) {
+          try {
+            await save(s, users.get(s)!, r.data, pbModel);
+          } catch (e) {
+            results.failed.push(`${s}: ${(e as Error).message.slice(0, 120)}`);
+          }
+        } else left.push(s);
       }
-      results.stocks += rows.filter((r) => !(r.ticker as string).startsWith("SECTOR:")).length;
+      rest = left;
     } catch (e) {
-      results.failed.push(`${sector}: ${(e as Error).message.slice(0, 120)}`);
+      results.failed.push(`배치: ${(e as Error).message.slice(0, 160)}`);
+    }
+  }
+
+  // 2) 남은 섹터(배치 미완료·실패, 또는 일반 실행)는 바로 호출
+  const queue = [...rest];
+  const worker = async () => {
+    for (let sector = queue.shift(); sector; sector = queue.shift()) {
+      if (opts.budgetMs && Date.now() - startedAt > opts.budgetMs) {
+        results.skipped.push(sector);
+        continue;
+      }
+      try {
+        const user = await buildUser(sector);
+        const { data: raw, model } = await llmJson<Raw>("fast", SYSTEM, user, { maxTokens: 24_000, model: pbModel });
+        await save(sector, user, raw, model);
+      } catch (e) {
+        results.failed.push(`${sector}: ${(e as Error).message.slice(0, 120)}`);
+      }
     }
   };
   await Promise.all(Array.from({ length: Math.max(1, opts.concurrency ?? 3) }, worker));
-  if (results.failed.length) await notify(`[MY PB] 종목 PB 생성 일부 실패 (${results.failed.length}개 섹터): ${results.failed.slice(0, 3).join(" / ")}`);
+  results.costUsd = Math.round(results.costUsd * 100) / 100;
+  if (results.failed.length) await notify(`[MY PB] 종목 PB 생성 일부 실패 (${results.failed.length}개): ${results.failed.slice(0, 3).join(" / ")}`);
   return results;
+}
+
+/**
+ * 다시 판단할 섹터 고르기 — 이유를 함께 돌려준다.
+ *  · 오늘 모닝 노트가 이 섹터·종목을 직접 다룸
+ *  · 최근 이틀 안에 주요 공시(실적·계약·증자·자사주 등)
+ *  · 최근 하루 안에 AI가 고른 주요 기사에 종목이 등장, 또는 국내 기사 제목에 2건 이상 등장
+ *  · 마지막 판단이 3일 넘게 지남
+ */
+async function pickChanged(sectors: string[], universe: UniverseStock[], note: import("./morning-note").MorningNote | null) {
+  const c = db()!;
+  const h = (n: number) => new Date(Date.now() - n * 3600_000).toISOString();
+  const [{ data: filings }, { data: picks }, { data: kr }, { data: recent }] = await Promise.all([
+    c.from("filings").select("ticker,title").gte("filed_at", h(40)).limit(3000),
+    c.from("news_picks").select("headline,tickers").gte("picked_at", h(26)).limit(300),
+    c.from("news_items").select("title").eq("source", "kr_rss").gte("published_at", h(26)).limit(3000),
+    c.from("stock_verdicts").select("ticker").like("ticker", "SECTOR:%").gte("created_at", h(72)).limit(500),
+  ]);
+  const fresh = new Set((recent ?? []).map((r) => r.ticker.slice(7)));
+  const out = new Map<string, string>();
+  for (const sector of sectors) {
+    const stocks = universe.filter((u) => u.sector === sector);
+    const tickers = stocks.map((s) => s.ticker);
+    const reasons: string[] = [];
+    if (note) {
+      const hit = (t: string) => t.includes(sector) || sector.split("·").some((w) => w.length > 1 && t.includes(w));
+      const byNote =
+        note.issues.some((i) => i.soWhat.sectors.some((x) => hit(x.name)) || i.soWhat.stocks.some((x) => tickers.includes(x.ticker))) ||
+        note.strategy.overweight.some((x) => hit(x.sector)) ||
+        note.strategy.underweight.some((x) => hit(x.sector)) ||
+        note.ideas.some((x) => tickers.includes(x.ticker));
+      if (byNote) reasons.push("모닝 노트");
+    }
+    const keyFilings = (filings ?? []).filter((f) => tickers.includes(f.ticker) && KEY_FILING.test(f.title));
+    if (keyFilings.length) reasons.push(`공시 ${keyFilings.length}`);
+    const pickHits = (picks ?? []).filter((p) => (p.tickers as string[]).some((t) => tickers.includes(t)) || stocks.some((s) => p.headline.includes(s.name)));
+    if (pickHits.length) reasons.push(`주요기사 ${pickHits.length}`);
+    const krHits = (kr ?? []).filter((n) =>
+      stocks.some((s) => {
+        const esc = s.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        return (s.name.length <= 3 ? new RegExp(`(^|[^가-힣A-Za-z0-9])${esc}([^가-힣A-Za-z0-9]|$)`) : new RegExp(esc)).test(n.title);
+      }),
+    ).length;
+    if (krHits >= 2) reasons.push(`국내기사 ${krHits}`);
+    if (!fresh.has(sector)) reasons.push("3일 경과");
+    if (reasons.length) out.set(sector, reasons.join(", "));
+  }
+  return out;
 }

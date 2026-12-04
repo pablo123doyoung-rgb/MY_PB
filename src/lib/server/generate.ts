@@ -233,8 +233,8 @@ ${JSON.stringify(input.previousQuestions)}
 [관심종목]
 ${JSON.stringify(input.watchlist)}`;
 
-  // 1순위 Claude Sonnet(키가 있을 때) → 실패하면 Gemini 무료 등급
-  const llm = await llmJson<Raw>("main", buildSystem(), userPrompt);
+  // 기본 브리핑은 모닝 노트(Opus)의 보조 — 비용을 아끼려고 Haiku로. 실패하면 Gemini 무료 등급
+  const llm = await llmJson<Raw>("main", buildSystem(), userPrompt, { model: process.env.BRIEF_MODEL?.trim() || "claude-haiku-5-5" });
   const fallbackNote = llm.fallback ?? "";
   if (fallbackNote) await notify(`[MY PB] ${fallbackNote}`);
   const { data: raw, model } = llm;
