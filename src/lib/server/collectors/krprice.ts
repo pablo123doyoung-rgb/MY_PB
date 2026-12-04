@@ -9,7 +9,7 @@ import { compact, dashed, kstDate, toNumber, type Collector, type ObservationRow
  * 관리자 로그인 화면(개인 모드)에서만 보여 주고, 공개 API로는 절대 내보내지 않는다.
  * 갱신: 기준일 다음 영업일 오후 1시 이후.
  */
-const BASE = "https://apis.data.go.kr/1160100/service/GetStockSecuritiesInfoService/getStockPriceInfo";
+const BASE = "https://apis.data.go.kr/1160100/GetStockSecuritiesInfoService_V2/getStockPriceInfo_V2";
 
 interface Item {
   basDt: string;
