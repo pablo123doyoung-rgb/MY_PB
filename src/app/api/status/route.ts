@@ -14,6 +14,8 @@ export async function GET() {
     supabase: Boolean(env.supabaseUrl && env.supabaseSecret),
     cronSecret: Boolean(env.cronSecret),
     telegramAlert: Boolean(env.telegramBot && env.telegramChat),
+    // 키 값은 노출하지 않고 형태만 (길이·Encoding 여부) — 공공데이터 키 문제 진단용
+    dataGoKr: env.dataGoKr ? { length: env.dataGoKr.length, encodedForm: env.dataGoKr.includes("%") } : false,
   };
 
   const client = db();
