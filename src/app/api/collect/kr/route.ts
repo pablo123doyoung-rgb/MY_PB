@@ -7,7 +7,7 @@ export const maxDuration = 300;
 
 /**
  * 국내 종목 재무·지수 수집을 수동으로 한 번 돌리는 주소.
- * 인증 대신 "30분에 한 번"으로 제한해 남용을 막고, 결과 건수와 오류 요약만 돌려준다(키 노출 없음).
+ * 인증 대신 "10분에 한 번"으로 제한해 남용을 막고, 결과 건수와 오류 요약만 돌려준다(키 노출 없음).
  */
 export async function GET() {
   const c = db();
@@ -16,9 +16,9 @@ export async function GET() {
     .from("collector_runs")
     .select("started_at")
     .eq("job", "dartfin")
-    .gte("started_at", new Date(Date.now() - 30 * 60_000).toISOString())
+    .gte("started_at", new Date(Date.now() - 10 * 60_000).toISOString())
     .limit(1);
-  if (recent?.length) return NextResponse.json({ skipped: "최근 30분 안에 이미 실행됨" });
+  if (recent?.length) return NextResponse.json({ skipped: "최근 10분 안에 이미 실행됨" });
   const reports = await runCollectors(["dartfin", "krmarket"]);
   return NextResponse.json({ reports });
 }

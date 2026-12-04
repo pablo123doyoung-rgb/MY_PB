@@ -141,12 +141,14 @@ export const dartFin: Collector = {
     const done = new Set<string>();
     for (const [year, reprt] of reportCandidates()) {
       const pending = universe.filter((s) => !done.has(s.ticker));
-      for (let i = 0; i < pending.length; i += 90) {
-        const chunk = pending.slice(i, i + 90);
+      // 한 번에 많이 묶으면 DART 응답이 느려져 시간 초과 → 20개씩, 4개 요청 동시에
+      const chunks: (typeof pending)[] = [];
+      for (let i = 0; i < pending.length; i += 20) chunks.push(pending.slice(i, i + 20));
+      const fetchChunk = async (chunk: typeof pending) => {
         const p = new URLSearchParams({ crtfc_key: env.dart!, corp_code: chunk.map((s) => s.dart!.corp).join(","), bsns_year: String(year), reprt_code: reprt });
         try {
-          const data = await getJson<{ status: string; message: string; list?: MultiRow[] }>(`https://opendart.fss.or.kr/api/fnlttMultiAcnt.json?${p}`, undefined, 40_000);
-          if (data.status === "013") continue;
+          const data = await getJson<{ status: string; message: string; list?: MultiRow[] }>(`https://opendart.fss.or.kr/api/fnlttMultiAcnt.json?${p}`, undefined, 60_000);
+          if (data.status === "013") return;
           if (data.status !== "000") throw new Error(`${data.status} ${data.message}`);
           // 종목별로 연결(CFS) 우선
           const grouped = new Map<string, MultiRow[]>();
@@ -182,9 +184,10 @@ export const dartFin: Collector = {
             }
           }
         } catch (e) {
-          warnings.push(`${year}/${reprt}: ${(e as Error).message}`);
+          warnings.push(`${year}/${reprt} (${chunk[0].name} 외): ${(e as Error).message}`);
         }
-      }
+      };
+      for (let i = 0; i < chunks.length; i += 4) await Promise.all(chunks.slice(i, i + 4).map(fetchChunk));
     }
     const { upsertChunks } = await import("../db");
     const n = await upsertChunks("observations", rows, "source,series_id,observed_on");
