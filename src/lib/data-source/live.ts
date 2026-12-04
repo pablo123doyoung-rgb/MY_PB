@@ -212,7 +212,7 @@ export const liveDataSource: DataSource = {
 
   async getLatestBriefing(type) {
     const t = await today();
-    if (t?.content && (!type || type === "morning")) return { data: t.content.briefing, meta: liveMeta(t.content.generatedAt) };
+    if (t?.content?.briefing && (!type || type === "morning")) return { data: t.content.briefing, meta: liveMeta(t.content.generatedAt) };
     return mockDataSource.getLatestBriefing(type);
   },
 
@@ -226,7 +226,7 @@ export const liveDataSource: DataSource = {
   async getBriefing(id) {
     if (id.startsWith("live-")) {
       const t = await today();
-      if (t?.content?.briefing.id === id) return { data: t.content.briefing, meta: liveMeta(t.content.generatedAt) };
+      if (t?.content?.briefing?.id === id) return { data: t.content.briefing, meta: liveMeta(t.content.generatedAt) };
     }
     return mockDataSource.getBriefing(id);
   },
@@ -244,7 +244,7 @@ export const liveDataSource: DataSource = {
 
   async getThoughtDates() {
     const [t, mock] = await Promise.all([today(), mockDataSource.getThoughtDates()]);
-    const d = t?.content?.cards.length ? t.content.date : null;
+    const d = t?.content?.cards?.length ? t.content.date : null;
     return d ? [d, ...mock.filter((x) => x !== d)] : mock;
   },
 
