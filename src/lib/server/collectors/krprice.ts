@@ -1,7 +1,7 @@
 import { KR_UNIVERSE } from "@/lib/kr-universe";
 import { STOCKS } from "@/lib/mock/stocks";
 import { env } from "../env";
-import { compact, dashed, getJson, kstDate, toNumber, type Collector, type ObservationRow } from "./types";
+import { compact, dashed, kstDate, toNumber, type Collector, type ObservationRow } from "./types";
 
 /**
  * 국내 종목 일별 시세 — 공공데이터포털 '금융위원회_주식시세정보'.
@@ -36,7 +36,16 @@ export function krPriceTickers() {
 
 async function query(params: Record<string, string>) {
   const p = new URLSearchParams({ serviceKey: env.dataGoKr!, resultType: "json", pageNo: "1", ...params });
-  const j = await getJson<Resp>(`${BASE}?${p}`, undefined, 50_000);
+  const res = await fetch(`${BASE}?${p}`, { signal: AbortSignal.timeout(50_000), cache: "no-store" });
+  const text = await res.text();
+  // 키 문제·차단은 XML이나 HTML로 오므로 본문 앞부분을 오류에 담아 원인을 알 수 있게 함
+  if (!res.ok) throw new Error(`HTTP ${res.status} ${text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 120)}`);
+  let j: Resp;
+  try {
+    j = JSON.parse(text) as Resp;
+  } catch {
+    throw new Error(`응답 형식 오류: ${text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 120)}`);
+  }
   const h = j.response?.header;
   if (h && h.resultCode !== "00") throw new Error(`${h.resultCode} ${h.resultMsg}`);
   const items = j.response?.body?.items;
@@ -94,7 +103,7 @@ export const krPrice: Collector = {
         }
       } catch (e) {
         warnings.push(`${d}: ${(e as Error).message}`);
-        if (/SERVICE_KEY|등록되지|LIMITED|30\b/.test((e as Error).message)) break;
+        if (/SERVICE_KEY|등록되지|LIMITED|HTTP 40[13]/.test((e as Error).message)) break; // 키·접근 문제면 날짜를 바꿔도 같음
       }
     }
     if (!latest) throw new Error(`시세 기준일을 찾지 못했습니다 (${warnings.slice(0, 2).join(" / ")})`);
