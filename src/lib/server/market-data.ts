@@ -29,6 +29,11 @@ export const LIVE_SERIES: {
   { id: "kr10y", source: "ecos", series: "KTB_10Y", name: "국고채 10년", nameEn: "KTB 10Y", category: "rate", country: "KR", unit: "%", decimals: 3, bp: true },
   { id: "wti", source: "eia", series: "RWTC", name: "WTI", nameEn: "WTI Crude", category: "commodity", country: "GLOBAL", unit: "$", decimals: 2 },
   { id: "brent", source: "eia", series: "RBRTE", name: "브렌트유", nameEn: "Brent Crude", category: "commodity", country: "GLOBAL", unit: "$", decimals: 2 },
+  { id: "usdjpy", source: "fred", series: "DEXJPUS", name: "엔·달러", nameEn: "USD/JPY", category: "fx", country: "JP", decimals: 2 },
+  { id: "usdcny", source: "fred", series: "DEXCHUS", name: "위안·달러", nameEn: "USD/CNY", category: "fx", country: "CN", decimals: 4 },
+  { id: "us10yreal", source: "fred", series: "DFII10", name: "미 10년 실질금리", nameEn: "US 10Y TIPS", category: "rate", country: "US", unit: "%", decimals: 2, bp: true },
+  { id: "us10ybe", source: "fred", series: "T10YIE", name: "미 기대인플레이션(10년)", nameEn: "US 10Y Breakeven", category: "rate", country: "US", unit: "%", decimals: 2, bp: true },
+  { id: "us3m", source: "fred", series: "DGS3MO", name: "미 3개월물", nameEn: "US 3M", category: "rate", country: "US", unit: "%", decimals: 2, bp: true },
   { id: "usdbroad", source: "fred", series: "DTWEXBGS", name: "달러지수(광의)", nameEn: "Broad Dollar Index", category: "fx", country: "US", decimals: 2 },
 ];
 
@@ -37,6 +42,8 @@ export const MONTHLY_SERIES = [
   { source: "fred", series: "CPIAUCSL", name: "미 CPI" },
   { source: "fred", series: "PCEPILFE", name: "미 근원 PCE" },
   { source: "fred", series: "UNRATE", name: "미 실업률", level: true },
+  { source: "fred", series: "PAYEMS", name: "미 비농업 고용(천 명)", level: true },
+  { source: "fred", series: "ICSA", name: "미 신규 실업수당 청구(주간, 건)", level: true },
   { source: "eia", series: "WCESTUS1", name: "미 상업용 원유재고(천 배럴)", level: true },
 ];
 

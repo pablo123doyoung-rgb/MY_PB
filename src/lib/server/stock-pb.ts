@@ -61,6 +61,7 @@ const SYSTEM = `당신은 개인투자자를 위한 PB "MY PB"의 섹터 담당 
 - reasons는 2~4개. kind는 실적 / 공시 / 뉴스 / 매크로 / 수급 중 하나. 실적 근거에는 입력의 재무 숫자(%)를 인용하고, 금액은 1조원(=10,000억원) 이상이면 "195.3조원"처럼 조 단위 소수 첫째 자리로, 그 미만은 "8,450억원"처럼 씁니다. 숫자를 너무 많이 나열하지 말고 판단에 중요한 2~3개만 고릅니다.
 - 입력에 없는 숫자(주가, 목표가, PER 등)는 쓰지 않습니다. 재무가 없으면 실적 근거를 쓰지 않습니다.
 - 뉴스는 이미 요약된 PB 코멘트이므로 사실을 과장하지 않습니다.
+- [오늘 모닝 노트]가 있으면 하우스 뷰로 존중합니다. 노트가 이 섹터·종목에 준 방향과 다르게 판단하려면 그 이유를 reasons에 분명히 씁니다. 노트의 이슈가 이 종목에 닿으면 kind "매크로" 또는 "뉴스"로 연결해서 씁니다.
 - risks 1~2개, checkpoints 1~2개(다음에 확인할 지표·이벤트), invalidation 한 문장(이 판단이 틀리는 조건).
 - headline은 30자 안팎 한 줄 결론. 매수·매도 지시, 단정, 수익 보장 표현 금지. 조건형으로 씁니다.
 - confidence: 근거가 숫자와 사건으로 받쳐지면 high, 일부만이면 medium, 재료가 거의 없으면 low.
@@ -130,6 +131,28 @@ export async function runStockPB(opts: { sectors?: string[]; skipDone?: boolean;
   const fins = await loadFinancials(universe.map((s) => s.ticker));
   const market = await loadKrMarket();
   const macro = buildMacroFacts(await loadObservations(60)).filter((f) => ["obs:usdkrw", "obs:us10y", "obs:kr3y", "obs:wti", "obs:us2s10s", "obs:bokrate", "obs:fedfunds"].includes(String(f.id)));
+  // 오늘 모닝 노트 (하우스 뷰) — 있으면 섹터 판단에 연결
+  const { data: noteRow } = await c.from("briefings").select("content").eq("briefing_date", date).maybeSingle();
+  const note = (noteRow?.content as { note?: import("./morning-note").MorningNote } | undefined)?.note ?? null;
+  const noteFor = (sector: string, tickers: string[]) => {
+    if (!note) return "없음";
+    const hit = (t: string) => t.includes(sector) || sector.split("·").some((w) => w.length > 1 && t.includes(w));
+    const issues = note.issues
+      .filter((i) => i.soWhat.sectors.some((x) => hit(x.name)) || i.soWhat.stocks.some((x) => tickers.includes(x.ticker)))
+      .map((i) => ({
+        이슈: i.title,
+        섹터영향: i.soWhat.sectors.filter((x) => hit(x.name)),
+        종목영향: i.soWhat.stocks.filter((x) => tickers.includes(x.ticker)),
+        시장의미: i.soWhat.market,
+      }));
+    return JSON.stringify({
+      시장결론: note.marketCall.headline,
+      비중확대: note.strategy.overweight.filter((x) => hit(x.sector)),
+      비중축소: note.strategy.underweight.filter((x) => hit(x.sector)),
+      관련이슈: issues,
+      아이디어: note.ideas.filter((x) => tickers.includes(x.ticker)).map((x) => ({ 종목: x.name, 논리: x.thesis, 조건: x.condition })),
+    });
+  };
   const { data: sectorPicks } = await c.from("news_picks").select("headline,comment,category").gte("picked_at", new Date(Date.now() - 2 * 86_400_000).toISOString()).order("picked_at", { ascending: false }).limit(40);
 
   // 직전 포지션 (변화 표시용)
@@ -168,13 +191,16 @@ ${JSON.stringify(market ? { date: market.date, kospi: market.kospi, kosdaq: mark
 [매크로]
 ${JSON.stringify(macro)}
 
+[오늘 모닝 노트 — 이 섹터 관련 하우스 뷰]
+${noteFor(sector, stocks.map((x) => x.ticker))}
+
 [시장 전체 주요 뉴스 PB 코멘트 — 최근 이틀]
 ${(sectorPicks ?? []).slice(0, 20).map((p) => `- ${p.headline} — ${p.comment}`).join("\n")}
 
 [종목별 재료] (재무 금액 단위: 억원, YoY는 전년 같은 분기 대비 %)
 ${JSON.stringify(items.map(({ ticker, name, fin, filings, news }) => ({ ticker, name, 재무: fin, 최근공시: filings, 관련뉴스: news })))}`;
 
-      const { data: raw, model } = await llmJson<Raw>("fast", SYSTEM, user, { maxTokens: 12_000 });
+      const { data: raw, model } = await llmJson<Raw>("fast", SYSTEM, user, { maxTokens: 12_000, model: process.env.STOCK_PB_MODEL?.trim() || "claude-sonnet-5-5" });
       results.model = model;
       const bad = checker(user);
       const now = new Date().toISOString();

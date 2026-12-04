@@ -18,7 +18,7 @@ export async function GET() {
 
   let content: Omit<DailyContent, "review"> | null = null;
   if (row?.content) {
-    const { review: _review, ...rest } = row.content as DailyContent; // eslint-disable-line @typescript-eslint/no-unused-vars
+    const { review: _review, noteReview: _nr, ...rest } = row.content as DailyContent & { noteReview?: unknown }; // eslint-disable-line @typescript-eslint/no-unused-vars
     content = rest;
   }
   const official = [

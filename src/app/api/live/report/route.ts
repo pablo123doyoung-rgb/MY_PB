@@ -29,9 +29,10 @@ export async function GET() {
     c.from("filings").select("source,company,ticker,title,filed_at,url,meta").gte("filed_at", new Date(Date.now() - 2 * 86_400_000).toISOString()).order("filed_at", { ascending: false }).limit(500),
   ]);
 
-  let content: Omit<DailyContent, "review"> | null = null;
+  let content: (Omit<DailyContent, "review"> & { note?: unknown }) | null = null;
   if (row?.content) {
-    const { review: _r, ...rest } = row.content as DailyContent; // eslint-disable-line @typescript-eslint/no-unused-vars
+    // 검증 메모(review·noteReview)는 공개하지 않음
+    const { review: _r, noteReview: _n, ...rest } = row.content as DailyContent & { note?: unknown; noteReview?: unknown }; // eslint-disable-line @typescript-eslint/no-unused-vars
     content = rest;
   }
 

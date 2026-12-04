@@ -6,6 +6,7 @@ import { env } from "./env";
 import { llmJson } from "./llm";
 import { buildMacroFacts, loadObservations } from "./market-data";
 import { loadKrMarket } from "./kr-data";
+import { makeBad, scrubDeep } from "./verify";
 
 /* ───────── 저장 형식 ───────── */
 
@@ -346,8 +347,21 @@ ${JSON.stringify(input.watchlist)}`;
     .filter((y) => y.question && y.answer)
     .slice(0, 6);
 
-  // 브리핑·관점·종목 메모 전체 문장 검사 (숫자 대조 + 금지 표현)
-  scan(JSON.stringify({ briefing, marketView, stockNotes, yesterdayCheck }));
+  // 입력에 없는 숫자가 든 문장은 지우고(문장 단위), 지운 문장은 검토 메모에 남김
+  const removed: string[] = [];
+  const badNum = makeBad(userPrompt);
+  const cleanBriefing = scrubDeep(briefing, badNum, removed);
+  const cleanView = scrubDeep(marketView, badNum, removed);
+  const cleanNotes = scrubDeep(stockNotes, badNum, removed);
+  const cleanCheck = scrubDeep(yesterdayCheck, badNum, removed);
+  Object.assign(briefing, cleanBriefing);
+  Object.assign(marketView, cleanView);
+  stockNotes.splice(0, stockNotes.length, ...cleanNotes);
+  yesterdayCheck.splice(0, yesterdayCheck.length, ...cleanCheck);
+  for (const r of removed) unverified.add(`(삭제) ${r.slice(0, 80)}`);
+  // 금지 표현 검사
+  const fullText = JSON.stringify({ briefing, marketView, stockNotes, yesterdayCheck });
+  for (const p of BANNED) if (fullText.includes(p)) banned.add(p.trim());
 
   const warnings: string[] = [];
   if (fallbackNote) warnings.push(fallbackNote);
@@ -382,18 +396,21 @@ export async function generateAndSave(opts: { date?: string; force?: boolean } =
   const c = db();
   if (!c) throw new Error("Supabase 미설정");
   const date = opts.date ?? kstToday();
-  const { data: existing } = await c.from("briefings").select("status").eq("briefing_date", date).maybeSingle();
+  const { data: existing } = await c.from("briefings").select("status,content").eq("briefing_date", date).maybeSingle();
   if (existing?.status === "published" && !opts.force) return { date, skipped: "이미 게시됨" as const };
 
-  const content = await generateDaily(date);
-  const clean = content.review.unverifiedNumbers.length === 0 && content.review.bannedPhrases.length === 0 && content.review.warnings.length === 0;
+  const generated = await generateDaily(date);
+  // 같은 날 이미 만들어 둔 모닝 노트는 유지
+  const prev = (existing?.content ?? {}) as { note?: unknown; noteReview?: unknown };
+  const content = { ...generated, ...(prev.note ? { note: prev.note, noteReview: prev.noteReview } : {}) };
+  const clean = content.review.unverifiedNumbers.filter((u) => !u.startsWith("(삭제)")).length === 0 && content.review.bannedPhrases.length === 0 && content.review.warnings.length === 0;
   const autoPublish = process.env.AUTO_PUBLISH === "true" && clean;
   const nowIso = new Date().toISOString();
   const { error } = await c.from("briefings").upsert(
     {
       briefing_date: date,
       content,
-      status: autoPublish ? "published" : "draft",
+      status: autoPublish || existing?.status === "published" ? "published" : "draft",
       model: content.model,
       revised_at: nowIso,
       ...(autoPublish ? { published_at: nowIso } : {}),

@@ -6,11 +6,11 @@
   "crons": [
     {
       "path": "/api/cron/collect",
-      "schedule": "0 20 * * *"
+      "schedule": "0 21 * * *"
     },
     {
       "path": "/api/cron/generate",
-      "schedule": "0 21 * * *"
+      "schedule": "0 23 * * *"
     },
     {
       "path": "/api/cron/pulse",
@@ -18,11 +18,11 @@
     },
     {
       "path": "/api/cron/stock-pb?run=1",
-      "schedule": "30 21 * * *"
+      "schedule": "40 23 * * *"
     },
     {
       "path": "/api/cron/stock-pb?run=2",
-      "schedule": "30 22 * * *"
+      "schedule": "40 0 * * *"
     },
     {
       "path": "/api/cron/collect?job=krprice",

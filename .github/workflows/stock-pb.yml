@@ -2,8 +2,6 @@ name: Stock PB positions
 
 # 매일 한국 시간 06:20 (수집 05시대, 뉴스 펄스 이후) 섹터·종목별 PB 포지션 생성
 on:
-  schedule:
-    - cron: "20 21 * * *"
   workflow_dispatch:
     inputs:
       sectors:
