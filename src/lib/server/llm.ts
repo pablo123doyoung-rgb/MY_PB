@@ -6,12 +6,12 @@ import { generateJson } from "./gemini";
  * - main(모닝브리핑): Claude Sonnet(키 있을 때) → Gemini
  * - fast(30분 뉴스 코멘트): NEWS_LLM=claude 이고 키 있으면 Claude Haiku → Gemini, 기본은 Gemini 무료
  */
-export async function llmJson<T>(tier: "main" | "fast", system: string, user: string): Promise<{ data: T; model: string; fallback?: string }> {
+export async function llmJson<T>(tier: "main" | "fast", system: string, user: string, opts?: { maxTokens?: number }): Promise<{ data: T; model: string; fallback?: string }> {
   const useClaude = claudeConfigured() && (tier === "main" || process.env.NEWS_LLM === "claude");
   if (useClaude) {
     const model = tier === "main" ? process.env.CLAUDE_MODEL?.trim() || "claude-sonnet-5-5" : "claude-haiku-5-5";
     try {
-      return await claudeJson<T>(system, user, { model, maxTokens: tier === "main" ? 16_000 : 4_000 });
+      return await claudeJson<T>(system, user, { model, maxTokens: opts?.maxTokens ?? (tier === "main" ? 16_000 : 4_000) });
     } catch (e) {
       const msg = (e as Error).message;
       const fallback = /credit|balance|billing/i.test(msg)

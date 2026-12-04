@@ -77,14 +77,26 @@ function numbersIn(text: string) {
 }
 function checker(input: string) {
   const pool = numbersIn(input);
-  return (t: string) =>
-    (t.match(/[-+]?\d[\d,]*(?:\.\d+)?/g) ?? []).some((raw) => {
+  return (text: string) => {
+    // "1조 2,345억" / "100조" 처럼 조 단위로 쓴 금액은 억원으로 바꿔서 확인 (입력 재무는 억원)
+    let t = text.replace(/(\d[\d,]*(?:\.\d+)?)\s*조\s*(\d[\d,]*)\s*억/g, (_, a: string, b: string) => {
+      const eok = Number(a.replace(/,/g, "")) * 10_000 + Number(b.replace(/,/g, ""));
+      return `${eok}억`;
+    });
+    const joBad = [...t.matchAll(/(\d[\d,]*(?:\.\d+)?)\s*조/g)].some((m) => {
+      const eok = Number(m[1].replace(/,/g, "")) * 10_000;
+      return !pool.some((p) => Math.abs(p - eok) <= Math.max(5_000, eok * 0.05)); // 반올림한 조 단위는 넉넉히
+    });
+    if (joBad) return true;
+    t = t.replace(/(\d[\d,]*(?:\.\d+)?)\s*조/g, "");
+    return (t.match(/[-+]?\d[\d,]*(?:\.\d+)?/g) ?? []).some((raw) => {
       const x = Math.abs(Number(raw.replace(/,/g, "")));
       if (!Number.isFinite(x)) return false;
       if (Number.isInteger(x) && !raw.includes(".") && (x <= 31 || (x >= 1990 && x <= 2100))) return false;
       const tol = Math.max(0.11, x * 0.006);
       return !pool.some((p) => Math.abs(p - x) <= tol);
     });
+  };
 }
 
 export function kstToday() {
@@ -162,7 +174,7 @@ ${(sectorPicks ?? []).slice(0, 20).map((p) => `- ${p.headline} — ${p.comment}`
 [종목별 재료] (재무 금액 단위: 억원, YoY는 전년 같은 분기 대비 %)
 ${JSON.stringify(items.map(({ ticker, name, fin, filings, news }) => ({ ticker, name, 재무: fin, 최근공시: filings, 관련뉴스: news })))}`;
 
-      const { data: raw, model } = await llmJson<Raw>("fast", SYSTEM, user);
+      const { data: raw, model } = await llmJson<Raw>("fast", SYSTEM, user, { maxTokens: 12_000 });
       results.model = model;
       const bad = checker(user);
       const now = new Date().toISOString();
@@ -175,7 +187,8 @@ ${JSON.stringify(items.map(({ ticker, name, fin, filings, news }) => ({ ticker, 
           .map((r: Raw) => ({ kind: str(r.kind) || "근거", text: str(r.text) }))
           .filter((r: { text: string }) => r.text && !bad(r.text))
           .slice(0, 4);
-        const headline = str(st.headline);
+        // 입력에 없는 숫자가 든 한 줄 요약은 근거 첫 줄로 대신
+        const headline = str(st.headline) && !bad(str(st.headline)) ? str(st.headline) : (reasons[0]?.text ?? "");
         const all = [headline, ...reasons.map((r: { text: string }) => r.text), ...strs(st.risks, 2), str(st.invalidation)].join(" ");
         if (!headline || reasons.length === 0 || BANNED.some((b) => all.includes(b))) continue;
         const p: StockPB = {
@@ -186,9 +199,9 @@ ${JSON.stringify(items.map(({ ticker, name, fin, filings, news }) => ({ ticker, 
           position: pos(st.position),
           headline,
           reasons,
-          risks: strs(st.risks, 2),
-          checkpoints: strs(st.checkpoints, 2),
-          invalidation: str(st.invalidation),
+          risks: strs(st.risks, 2).filter((x) => !bad(x)),
+          checkpoints: strs(st.checkpoints, 2).filter((x) => !bad(x)),
+          invalidation: bad(str(st.invalidation)) ? "" : str(st.invalidation),
           confidence: st.confidence === "high" || st.confidence === "low" ? st.confidence : "medium",
           fin: fins.get(meta.ticker) ?? null,
           model,
@@ -197,15 +210,16 @@ ${JSON.stringify(items.map(({ ticker, name, fin, filings, news }) => ({ ticker, 
       }
 
       const sec = (raw.sector ?? {}) as Raw;
-      if (str(sec.headline)) {
+      if (str(sec.headline) && !bad(str(sec.headline))) {
+        const sentences = str(sec.comment).split(/(?<=[.다요])\s+/).filter((x) => x && !bad(x));
         const sp: SectorPB = {
           date,
           sector,
           position: pos(sec.position),
           headline: str(sec.headline),
-          comment: str(sec.comment),
-          drivers: strs(sec.drivers, 3),
-          risks: strs(sec.risks, 2),
+          comment: sentences.join(" "),
+          drivers: strs(sec.drivers, 3).filter((x) => !bad(x)),
+          risks: strs(sec.risks, 2).filter((x) => !bad(x)),
           leaders: strs(sec.leaders, 3).filter((t) => stocks.some((s) => s.ticker === t)),
           model,
         };
