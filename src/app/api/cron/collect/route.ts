@@ -25,7 +25,7 @@ export async function GET(req: NextRequest) {
     .map((s) => s.trim())
     .filter(Boolean) as JobName[];
   // EDGAR는 SEC가 Vercel 서버를 막아서 GitHub Actions(.github/workflows/collect-edgar.yml)에서 실행
-  const only: JobName[] = requested.length ? requested : ["fred", "eia", "ecos", "dart", "news", "dartfin", "krmarket"];
+  const only: JobName[] = requested.length ? requested : ["fred", "eia", "ecos", "dart", "news", "dartfin", "krmarket", "krprice"];
 
   try {
     const reports = await runCollectors(only);

@@ -31,8 +31,15 @@ interface MapSector {
   stocks: MapStock[];
 }
 
-type SizeBy = "revenue" | "op" | "equal";
-type ColorBy = "position" | "opYoY";
+type SizeBy = "revenue" | "op" | "cap" | "equal";
+type ColorBy = "position" | "opYoY" | "pct";
+interface Px {
+  date: string;
+  close: number;
+  pct: number | null;
+  capEok: number | null;
+  valueEok: number | null;
+}
 
 /* ───────── 색: 한국식(빨강=긍정, 파랑=부정) ───────── */
 const POS_COLOR: Record<Position, Record<MapStock["confidence"], string>> = {
@@ -49,6 +56,17 @@ const YOY_STEPS: [number, string][] = [
   [-50, "#5584dc"],
   [-Infinity, "#2559c4"],
 ];
+/** 전일 등락률 (개인 모드) */
+const PCT_STEPS: [number, string][] = [
+  [3, "#b3261e"],
+  [1.5, "#d64541"],
+  [0.3, "#ee9a96"],
+  [-0.3, "#b3bac5"],
+  [-1.5, "#93b2ec"],
+  [-3, "#4a78d6"],
+  [-Infinity, "#1f4fb8"],
+];
+const pctColor = (v: number | null | undefined) => (v === null || v === undefined ? "#d5d9e0" : PCT_STEPS.find(([t]) => v >= t)![1]);
 const yoyColor = (v: number | null) => (v === null ? "#d5d9e0" : YOY_STEPS.find(([t]) => v >= t)![1]);
 const darkText = (hex: string) => ["#ee9a96", "#b3bac5", "#c9ced6", "#93b2ec", "#d5d9e0", "#9aa3b1"].includes(hex);
 
@@ -59,9 +77,9 @@ const won = (v: number | null) => {
 };
 const pct = (v: number | null) => (v === null ? "–" : `${v > 0 ? "+" : ""}${v.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}%`);
 
-function sizeOf(s: MapStock, by: SizeBy, floor: number) {
+function sizeOf(s: MapStock, by: SizeBy, floor: number, px?: Record<string, Px>) {
   if (by === "equal") return 1;
-  const v = by === "revenue" ? s.revenueQ : s.opQ;
+  const v = by === "cap" ? (px?.[s.ticker]?.capEok ?? null) : by === "revenue" ? s.revenueQ : s.opQ;
   return v !== null && v > 0 ? Math.max(v, floor) : floor; // 적자·자료 없음도 보이도록 최소 크기
 }
 
@@ -95,6 +113,20 @@ function KrMap() {
   }, []);
   const [sizeBy, setSizeBy] = useState<SizeBy>("revenue");
   const [colorBy, setColorBy] = useState<ColorBy>("position");
+  // 개인 모드: 관리자 로그인 상태면 전일 종가·등락률·시가총액을 받아 옴 (공개 방문자에게는 401)
+  const [px, setPx] = useState<{ asOf: string | null; prices: Record<string, Px> } | null>(null);
+  useEffect(() => {
+    fetch("/api/private/prices", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (j?.asOf) {
+          setPx(j);
+          setColorBy("pct");
+          setSizeBy("cap");
+        }
+      })
+      .catch(() => {});
+  }, []);
   const [hover, setHover] = useState<{ s: MapStock; sector: string; x: number; y: number } | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const [W, setW] = useState(0);
@@ -112,9 +144,9 @@ function KrMap() {
   const layout = useMemo(() => {
     if (!data || !W) return [];
     const all = data.sectors.flatMap((s) => s.stocks);
-    const vals = all.map((s) => (sizeBy === "revenue" ? s.revenueQ : s.opQ)).filter((v): v is number => v !== null && v > 0).sort((a, b) => a - b);
+    const vals = all.map((s) => (sizeBy === "cap" ? (px?.prices[s.ticker]?.capEok ?? null) : sizeBy === "revenue" ? s.revenueQ : s.opQ)).filter((v): v is number => v !== null && v > 0).sort((a, b) => a - b);
     const floor = vals.length ? vals[Math.floor(vals.length * 0.1)] * 0.6 : 1;
-    const sectors = data.sectors.map((sec) => ({ sec, items: sec.stocks.map((s) => ({ value: sizeOf(s, sizeBy, floor), data: s })) }));
+    const sectors = data.sectors.map((sec) => ({ sec, items: sec.stocks.map((s) => ({ value: sizeOf(s, sizeBy, floor, px?.prices), data: s })) }));
     const outer = squarify(
       sectors.map((x) => ({ value: x.items.reduce((a, b) => a + b.value, 0), data: x })),
       { x: 0, y: 0, w: W, h: H },
@@ -124,7 +156,7 @@ function KrMap() {
       const inner = squarify(o.data.items, { x: o.x + 1, y: o.y + head + 1, w: o.w - 2, h: o.h - head - 2 });
       return { ...o, head, inner };
     });
-  }, [data, W, H, sizeBy]);
+  }, [data, W, H, sizeBy, px]);
 
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (loading) return <SkeletonLines lines={12} />;
@@ -137,10 +169,21 @@ function KrMap() {
     <div>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-4">
-          <Seg label="색" value={colorBy} onChange={setColorBy} options={[["position", "PB 포지션"], ["opYoY", "영업이익 증가율"]]} />
-          <Seg label="크기" value={sizeBy} onChange={setSizeBy} options={[["revenue", "분기 매출"], ["op", "분기 영업이익"], ["equal", "같게"]]} />
+          <Seg
+            label="색"
+            value={colorBy}
+            onChange={setColorBy}
+            options={[...(px ? ([["pct", "전일 등락률"]] as [ColorBy, string][]) : []), ["position", "PB 포지션"], ["opYoY", "영업이익 증가율"]]}
+          />
+          <Seg
+            label="크기"
+            value={sizeBy}
+            onChange={setSizeBy}
+            options={[...(px ? ([["cap", "시가총액"]] as [SizeBy, string][]) : []), ["revenue", "분기 매출"], ["op", "분기 영업이익"], ["equal", "같게"]]}
+          />
         </div>
         <p className="text-xs text-fg-subtle">
+          {px?.asOf ? `시세 ${fmtDateLong(px.asOf)} 종가 (나만 보임) · ` : ""}
           {data.date ? `${fmtDateLong(data.date)} 아침 판단` : ""} · {all.length}종목 · 확대 {count("accumulate")} · 관망 {count("hold")} · 축소 {count("reduce")}
         </p>
       </div>
@@ -161,7 +204,8 @@ function KrMap() {
             )}
             {o.inner.map((r) => {
               const s = r.data;
-              const bg = colorBy === "position" ? POS_COLOR[s.position][s.confidence] : yoyColor(s.opYoY);
+              const p = px?.prices[s.ticker];
+              const bg = colorBy === "pct" ? pctColor(p?.pct) : colorBy === "position" ? POS_COLOR[s.position][s.confidence] : yoyColor(s.opYoY);
               const fs = Math.max(10, Math.min(24, Math.sqrt(r.w * r.h) / 6.5));
               const showName = r.w > 46 && r.h > 24;
               const showSub = r.w > 56 && r.h > fs * 2.6;
@@ -188,7 +232,7 @@ function KrMap() {
                   )}
                   {showSub && (
                     <span className="num font-medium opacity-95" style={{ fontSize: Math.max(10, fs * 0.72) }}>
-                      {colorBy === "position" ? POSITION_LABEL[s.position].replace(" 관점", "") : pct(s.opYoY)}
+                      {colorBy === "pct" ? pct(p?.pct ?? null) : colorBy === "position" ? POSITION_LABEL[s.position].replace(" 관점", "") : pct(s.opYoY)}
                     </span>
                   )}
                   {changed && showName && <span className="absolute right-1 top-0.5 text-[10px] font-bold">●</span>}
@@ -217,6 +261,16 @@ function KrMap() {
             </div>
             <p className="mt-2 text-[13px] leading-snug text-fg">{hover.s.headline}</p>
             <dl className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1 border-t border-line pt-2 text-xs">
+              {px?.prices[hover.s.ticker] && (
+                <>
+                  <dt className="text-fg-subtle">종가</dt>
+                  <dd className="num text-right text-fg">
+                    {px.prices[hover.s.ticker].close.toLocaleString("ko-KR")}원 <span className="text-fg-subtle">{pct(px.prices[hover.s.ticker].pct)}</span>
+                  </dd>
+                  <dt className="text-fg-subtle">시가총액</dt>
+                  <dd className="num text-right text-fg">{won(px.prices[hover.s.ticker].capEok)}</dd>
+                </>
+              )}
               <dt className="text-fg-subtle">분기 매출</dt>
               <dd className="num text-right text-fg">
                 {won(hover.s.revenueQ)} <span className="text-fg-subtle">{pct(hover.s.revenueYoY)}</span>
@@ -237,7 +291,17 @@ function KrMap() {
 
       {/* 범례 */}
       <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-fg-muted">
-        {colorBy === "position" ? (
+        {colorBy === "pct" ? (
+          <span className="inline-flex items-center gap-1.5">
+            <span>전일 등락률</span>
+            <span className="flex">
+              {[...PCT_STEPS].reverse().map(([t, c]) => (
+                <span key={t} className="size-3" style={{ background: c }} />
+              ))}
+            </span>
+            <span className="num">-3% … +3%</span>
+          </span>
+        ) : colorBy === "position" ? (
           <>
             {(["accumulate", "hold", "reduce"] as Position[]).map((p) => (
               <span key={p} className="inline-flex items-center gap-1.5">
@@ -263,7 +327,7 @@ function KrMap() {
           </span>
         )}
         <span>● 어제와 판단이 바뀐 종목</span>
-        <span>크기: {sizeBy === "revenue" ? "최근 분기 매출" : sizeBy === "op" ? "최근 분기 영업이익(적자는 최소 크기)" : "모두 같게"}</span>
+        <span>크기: {sizeBy === "cap" ? "시가총액" : sizeBy === "revenue" ? "최근 분기 매출" : sizeBy === "op" ? "최근 분기 영업이익(적자는 최소 크기)" : "모두 같게"}</span>
       </div>
     </div>
   );

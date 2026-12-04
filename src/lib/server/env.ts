@@ -30,6 +30,8 @@ export const env = {
   ecos: read("ECOS_API_KEY"),
   eia: read("EIA_API_KEY"),
   dart: read("OPEN_DART_API_KEY"),
+  /** 공공데이터포털 일반 인증키(Decoding) — 금융위원회_주식시세정보 (개인 모드 전용) */
+  dataGoKr: read("DATA_GO_KR_KEY"),
   secEmail: read("SEC_CONTACT_EMAIL"),
   cronSecret: read("CRON_SECRET"),
   telegramBot: read("TELEGRAM_BOT_TOKEN"),

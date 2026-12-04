@@ -20,6 +20,10 @@
     {
       "path": "/api/cron/stock-pb?run=2",
       "schedule": "30 22 * * *"
+    },
+    {
+      "path": "/api/cron/collect?job=krprice",
+      "schedule": "20 4 * * *"
     }
   ]
 }

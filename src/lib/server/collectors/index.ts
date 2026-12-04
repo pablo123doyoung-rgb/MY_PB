@@ -6,10 +6,11 @@ import { edgar } from "./edgar";
 import { eia } from "./eia";
 import { fred } from "./fred";
 import { dartFin, krMarket } from "./kr";
+import { krPrice } from "./krprice";
 import { news } from "./news";
 import type { Collector, JobName } from "./types";
 
-export const COLLECTORS: Collector[] = [fred, eia, ecos, dart, news, dartFin, krMarket, edgar];
+export const COLLECTORS: Collector[] = [fred, eia, ecos, dart, news, dartFin, krMarket, krPrice, edgar];
 
 export interface JobReport {
   job: JobName;

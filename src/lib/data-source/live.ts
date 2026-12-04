@@ -1,4 +1,4 @@
-import type { Briefing, BriefingIndexItem, Indicator, MarketView, NewsItem, ThoughtCard, WithMeta } from "@/lib/types";
+import type { Briefing, BriefingIndexItem, ChartPeriod, Indicator, MarketView, Mover, NewsItem, PricePoint, StockSummary, ThoughtCard, WithMeta } from "@/lib/types";
 import { mockDataSource } from "./mock";
 import type { DataSource } from "./types";
 
@@ -109,8 +109,85 @@ function noteToNews(n: NonNullable<LiveToday["content"]>["stockNotes"][number], 
   };
 }
 
+
+/* ───────── 개인 모드 국내 시세 (관리자 로그인 시에만 응답) ───────── */
+interface PrivPrice {
+  date: string;
+  close: number;
+  chg: number | null;
+  pct: number | null;
+  vol: number | null;
+  valueEok: number | null;
+  capEok: number | null;
+}
+const privatePrices = () => getOnce<{ asOf: string | null; prices: Record<string, PrivPrice> }>("/api/private/prices");
+
+function overlay(s: StockSummary, px: Record<string, PrivPrice> | undefined): StockSummary {
+  const p = s.country === "KR" ? px?.[s.ticker] : undefined;
+  if (!p) return s;
+  return {
+    ...s,
+    price: p.close,
+    change: p.chg ?? 0,
+    changePct: p.pct ?? 0,
+    marketCap: p.capEok ?? s.marketCap,
+    volume: p.vol ?? s.volume,
+    tradingValue: p.valueEok ?? s.tradingValue,
+    updatedAt: `${p.date}T15:30:00+09:00`,
+  };
+}
+const pxMeta = (asOf: string) => ({ source: [], updatedAt: `${asOf}T15:30:00+09:00`, isDemo: false, delayNote: "국내 시세: 전 영업일 종가 (개인 모드)" });
+const PERIOD_DAYS: Record<ChartPeriod, number> = { "1D": 7, "1W": 10, "1M": 35, "3M": 95, "6M": 185, "1Y": 370, "5Y": 400 };
+
 export const liveDataSource: DataSource = {
   ...mockDataSource,
+
+  async getPopularStocks() {
+    const [m, px] = await Promise.all([mockDataSource.getPopularStocks(), privatePrices()]);
+    if (!px?.asOf) return m;
+    return { data: m.data.map((s) => overlay(s, px.prices)), meta: pxMeta(px.asOf) };
+  },
+
+  async getStocks(tickers) {
+    const [m, px] = await Promise.all([mockDataSource.getStocks(tickers), privatePrices()]);
+    if (!px?.asOf) return m;
+    return { data: m.data.map((s) => overlay(s, px.prices)), meta: pxMeta(px.asOf) };
+  },
+
+  async searchStocks(q, limit) {
+    const [m, px] = await Promise.all([mockDataSource.searchStocks(q, limit), privatePrices()]);
+    return px?.asOf ? m.map((s) => overlay(s, px.prices)) : m;
+  },
+
+  async getStockDetail(ticker) {
+    const [m, px] = await Promise.all([mockDataSource.getStockDetail(ticker), privatePrices()]);
+    if (!m || !px?.asOf || !px.prices[ticker]) return m;
+    const hist = await getOnce<{ high52: number | null; low52: number | null }>(`/api/private/prices?ticker=${ticker}&days=365`);
+    return {
+      data: { ...m.data, summary: overlay(m.data.summary, px.prices), high52w: hist?.high52 ?? m.data.high52w, low52w: hist?.low52 ?? m.data.low52w },
+      meta: pxMeta(px.asOf),
+    };
+  },
+
+  async getPriceHistory(ticker, period) {
+    if (/^\d{6}$/.test(ticker)) {
+      const h = await getOnce<{ points: { date: string; close: number }[] }>(`/api/private/prices?ticker=${ticker}&days=${PERIOD_DAYS[period]}`);
+      if (h?.points?.length) {
+        const data: PricePoint[] = h.points.map((p) => ({ t: p.date, v: p.close }));
+        return { data, meta: pxMeta(h.points[h.points.length - 1].date) };
+      }
+    }
+    return mockDataSource.getPriceHistory(ticker, period);
+  },
+
+  async getMovers(kind) {
+    const [m, px] = await Promise.all([mockDataSource.getMovers(kind), privatePrices()]);
+    if (!px?.asOf) return m;
+    const all = (await mockDataSource.getStocks()).data.filter((s) => s.country === "KR" && px.prices[s.ticker]).map((s) => overlay(s, px.prices));
+    const sorted = kind === "gainers" ? all.sort((a, b) => b.changePct - a.changePct) : kind === "losers" ? all.sort((a, b) => a.changePct - b.changePct) : all.sort((a, b) => b.tradingValue - a.tradingValue);
+    const data: Mover[] = sorted.slice(0, m.data.length || 10).map((s) => ({ ticker: s.ticker, name: s.name, market: s.market, price: s.price, currency: s.currency, changePct: s.changePct, tradingValue: s.tradingValue }));
+    return { data, meta: pxMeta(px.asOf) };
+  },
 
   async getCoreIndicators() {
     const live = await indicators();
