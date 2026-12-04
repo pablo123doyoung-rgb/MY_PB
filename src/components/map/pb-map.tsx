@@ -1,0 +1,326 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useAsync } from "@/hooks/use-async";
+import { cn, fmtDateLong } from "@/lib/utils";
+import { squarify } from "@/lib/treemap";
+import { EmptyState, ErrorState } from "@/components/common/primitives";
+import { SkeletonLines } from "@/components/ui/skeleton";
+import { TradingViewWidget } from "@/components/common/tradingview";
+import { POSITION_LABEL, PositionBadge, type Position } from "@/components/pb/pb-views";
+
+interface MapStock {
+  ticker: string;
+  name: string;
+  position: Position;
+  previous: Position | null;
+  confidence: "high" | "medium" | "low";
+  headline: string;
+  revenueQ: number | null;
+  opQ: number | null;
+  opYoY: number | null;
+  revenueYoY: number | null;
+  opMargin: number | null;
+  period: string | null;
+}
+interface MapSector {
+  sector: string;
+  position: Position | null;
+  headline: string | null;
+  stocks: MapStock[];
+}
+
+type SizeBy = "revenue" | "op" | "equal";
+type ColorBy = "position" | "opYoY";
+
+/* ───────── 색: 한국식(빨강=긍정, 파랑=부정) ───────── */
+const POS_COLOR: Record<Position, Record<MapStock["confidence"], string>> = {
+  accumulate: { high: "#c8312f", medium: "#e0605c", low: "#ee9a96" },
+  hold: { high: "#9aa3b1", medium: "#b3bac5", low: "#c9ced6" },
+  reduce: { high: "#2559c4", medium: "#5584dc", low: "#93b2ec" },
+};
+const YOY_STEPS: [number, string][] = [
+  [50, "#c8312f"],
+  [20, "#e0605c"],
+  [5, "#ee9a96"],
+  [-5, "#b3bac5"],
+  [-20, "#93b2ec"],
+  [-50, "#5584dc"],
+  [-Infinity, "#2559c4"],
+];
+const yoyColor = (v: number | null) => (v === null ? "#d5d9e0" : YOY_STEPS.find(([t]) => v >= t)![1]);
+const darkText = (hex: string) => ["#ee9a96", "#b3bac5", "#c9ced6", "#93b2ec", "#d5d9e0", "#9aa3b1"].includes(hex);
+
+const won = (v: number | null) => {
+  if (v === null) return "–";
+  const a = Math.abs(v);
+  return a >= 10_000 ? `${(v / 10_000).toLocaleString("ko-KR", { maximumFractionDigits: 1 })}조` : `${v.toLocaleString("ko-KR")}억`;
+};
+const pct = (v: number | null) => (v === null ? "–" : `${v > 0 ? "+" : ""}${v.toLocaleString("ko-KR", { maximumFractionDigits: 1 })}%`);
+
+function sizeOf(s: MapStock, by: SizeBy, floor: number) {
+  if (by === "equal") return 1;
+  const v = by === "revenue" ? s.revenueQ : s.opQ;
+  return v !== null && v > 0 ? Math.max(v, floor) : floor; // 적자·자료 없음도 보이도록 최소 크기
+}
+
+function Seg<T extends string>({ value, options, onChange, label }: { value: T; options: [T, string][]; onChange: (v: T) => void; label: string }) {
+  return (
+    <div className="flex items-center gap-2">
+      <span className="text-xs text-fg-subtle">{label}</span>
+      <div role="group" aria-label={label} className="inline-flex rounded-md border border-line p-0.5">
+        {options.map(([k, t]) => (
+          <button
+            key={k}
+            type="button"
+            onClick={() => onChange(k)}
+            aria-pressed={value === k}
+            className={cn("rounded px-2.5 py-1 text-xs font-medium", value === k ? "bg-fg text-bg" : "text-fg-muted hover:text-fg")}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════ 국내 PB 맵 ═══════════ */
+function KrMap() {
+  const { data, loading, error, reload } = useAsync<{ date: string | null; sectors: MapSector[] }>(async () => {
+    const r = await fetch("/api/live/pb-map", { cache: "no-store" });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    return r.json();
+  }, []);
+  const [sizeBy, setSizeBy] = useState<SizeBy>("revenue");
+  const [colorBy, setColorBy] = useState<ColorBy>("position");
+  const [hover, setHover] = useState<{ s: MapStock; sector: string; x: number; y: number } | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(0);
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setW(Math.floor(e.contentRect.width)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [data]);
+
+  const H = W < 640 ? Math.round(W * 1.6) : Math.round(Math.min(720, Math.max(520, W * 0.56)));
+
+  const layout = useMemo(() => {
+    if (!data || !W) return [];
+    const all = data.sectors.flatMap((s) => s.stocks);
+    const vals = all.map((s) => (sizeBy === "revenue" ? s.revenueQ : s.opQ)).filter((v): v is number => v !== null && v > 0).sort((a, b) => a - b);
+    const floor = vals.length ? vals[Math.floor(vals.length * 0.1)] * 0.6 : 1;
+    const sectors = data.sectors.map((sec) => ({ sec, items: sec.stocks.map((s) => ({ value: sizeOf(s, sizeBy, floor), data: s })) }));
+    const outer = squarify(
+      sectors.map((x) => ({ value: x.items.reduce((a, b) => a + b.value, 0), data: x })),
+      { x: 0, y: 0, w: W, h: H },
+    );
+    return outer.map((o) => {
+      const head = o.h > 60 && o.w > 70 ? 20 : 0;
+      const inner = squarify(o.data.items, { x: o.x + 1, y: o.y + head + 1, w: o.w - 2, h: o.h - head - 2 });
+      return { ...o, head, inner };
+    });
+  }, [data, W, H, sizeBy]);
+
+  if (error) return <ErrorState error={error} onRetry={reload} />;
+  if (loading) return <SkeletonLines lines={12} />;
+  if (!data?.sectors.length) return <EmptyState title="아직 오늘의 PB 맵이 없어요" description="매일 아침 종목 판단이 끝나면 지도가 채워집니다." />;
+
+  const all = data.sectors.flatMap((s) => s.stocks);
+  const count = (p: Position) => all.filter((s) => s.position === p).length;
+
+  return (
+    <div>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-4">
+          <Seg label="색" value={colorBy} onChange={setColorBy} options={[["position", "PB 포지션"], ["opYoY", "영업이익 증가율"]]} />
+          <Seg label="크기" value={sizeBy} onChange={setSizeBy} options={[["revenue", "분기 매출"], ["op", "분기 영업이익"], ["equal", "같게"]]} />
+        </div>
+        <p className="text-xs text-fg-subtle">
+          {data.date ? `${fmtDateLong(data.date)} 아침 판단` : ""} · {all.length}종목 · 확대 {count("accumulate")} · 관망 {count("hold")} · 축소 {count("reduce")}
+        </p>
+      </div>
+
+      <div ref={box} className="relative w-full select-none overflow-hidden rounded-lg bg-surface-2" style={{ height: H || 560 }} onMouseLeave={() => setHover(null)}>
+        {layout.map((o) => (
+          <div key={o.data.sec.sector}>
+            <div className="absolute border border-bg" style={{ left: o.x, top: o.y, width: o.w, height: o.h }} />
+            {o.head > 0 && (
+              <Link
+                href={`/pb/?sector=${encodeURIComponent(o.data.sec.sector)}`}
+                className="absolute flex items-center gap-1.5 truncate px-1.5 text-[12px] font-semibold text-fg hover:underline"
+                style={{ left: o.x, top: o.y, width: o.w, height: o.head }}
+              >
+                <span className="truncate">{o.data.sec.sector}</span>
+                {o.data.sec.position && <PositionBadge p={o.data.sec.position} className="!px-1 !py-0 text-[10px]" />}
+              </Link>
+            )}
+            {o.inner.map((r) => {
+              const s = r.data;
+              const bg = colorBy === "position" ? POS_COLOR[s.position][s.confidence] : yoyColor(s.opYoY);
+              const fs = Math.max(10, Math.min(24, Math.sqrt(r.w * r.h) / 6.5));
+              const showName = r.w > 46 && r.h > 24;
+              const showSub = r.w > 56 && r.h > fs * 2.6;
+              const changed = s.previous && s.previous !== s.position;
+              return (
+                <Link
+                  key={s.ticker}
+                  href={`/pb/${s.ticker}/`}
+                  aria-label={`${s.name} ${POSITION_LABEL[s.position]}`}
+                  onMouseMove={(e) => {
+                    const b = box.current!.getBoundingClientRect();
+                    setHover({ s, sector: o.data.sec.sector, x: e.clientX - b.left, y: e.clientY - b.top });
+                  }}
+                  className={cn(
+                    "absolute flex flex-col items-center justify-center overflow-hidden border border-bg text-center leading-tight outline-none hover:brightness-110 focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-fg",
+                    darkText(bg) ? "text-[#1d2430]" : "text-white",
+                  )}
+                  style={{ left: r.x, top: r.y, width: r.w, height: r.h, background: bg }}
+                >
+                  {showName && (
+                    <span className="max-w-full truncate px-0.5 font-bold" style={{ fontSize: fs }}>
+                      {s.name}
+                    </span>
+                  )}
+                  {showSub && (
+                    <span className="num font-medium opacity-95" style={{ fontSize: Math.max(10, fs * 0.72) }}>
+                      {colorBy === "position" ? POSITION_LABEL[s.position].replace(" 관점", "") : pct(s.opYoY)}
+                    </span>
+                  )}
+                  {changed && showName && <span className="absolute right-1 top-0.5 text-[10px] font-bold">●</span>}
+                </Link>
+              );
+            })}
+          </div>
+        ))}
+
+        {hover && (
+          <div
+            className="pointer-events-none absolute z-20 w-[280px] rounded-lg border border-line bg-surface p-3 text-left shadow-lg"
+            style={{
+              left: Math.min(hover.x + 14, (W || 0) - 290),
+              top: hover.y + 14 + 200 > H ? Math.max(4, hover.y - 210) : hover.y + 14,
+            }}
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-[15px] font-bold text-fg">{hover.s.name}</p>
+                <p className="num text-2xs text-fg-subtle">
+                  {hover.s.ticker} · {hover.sector}
+                </p>
+              </div>
+              <PositionBadge p={hover.s.position} />
+            </div>
+            <p className="mt-2 text-[13px] leading-snug text-fg">{hover.s.headline}</p>
+            <dl className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-1 border-t border-line pt-2 text-xs">
+              <dt className="text-fg-subtle">분기 매출</dt>
+              <dd className="num text-right text-fg">
+                {won(hover.s.revenueQ)} <span className="text-fg-subtle">{pct(hover.s.revenueYoY)}</span>
+              </dd>
+              <dt className="text-fg-subtle">분기 영업이익</dt>
+              <dd className="num text-right text-fg">
+                {won(hover.s.opQ)} <span className="text-fg-subtle">{pct(hover.s.opYoY)}</span>
+              </dd>
+              <dt className="text-fg-subtle">영업이익률</dt>
+              <dd className="num text-right text-fg">{hover.s.opMargin === null ? "–" : `${hover.s.opMargin}%`}</dd>
+            </dl>
+            <p className="mt-2 text-2xs text-fg-subtle">
+              {hover.s.period ? `${hover.s.period} 기준 · ` : ""}누르면 판단 근거로 이동
+            </p>
+          </div>
+        )}
+      </div>
+
+      {/* 범례 */}
+      <div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-fg-muted">
+        {colorBy === "position" ? (
+          <>
+            {(["accumulate", "hold", "reduce"] as Position[]).map((p) => (
+              <span key={p} className="inline-flex items-center gap-1.5">
+                <span className="flex">
+                  {(["high", "medium", "low"] as const).map((c) => (
+                    <span key={c} className="size-3" style={{ background: POS_COLOR[p][c] }} />
+                  ))}
+                </span>
+                {POSITION_LABEL[p]}
+              </span>
+            ))}
+            <span>진할수록 근거가 충분</span>
+          </>
+        ) : (
+          <span className="inline-flex items-center gap-1.5">
+            <span>전년 대비 영업이익</span>
+            <span className="flex">
+              {[...YOY_STEPS].reverse().map(([t, c]) => (
+                <span key={t} className="size-3" style={{ background: c }} />
+              ))}
+            </span>
+            <span className="num">-50% … +50%</span>
+          </span>
+        )}
+        <span>● 어제와 판단이 바뀐 종목</span>
+        <span>크기: {sizeBy === "revenue" ? "최근 분기 매출" : sizeBy === "op" ? "최근 분기 영업이익(적자는 최소 크기)" : "모두 같게"}</span>
+      </div>
+    </div>
+  );
+}
+
+/* ═══════════ 미국 실시간 히트맵 ═══════════ */
+function UsMap() {
+  return (
+    <div>
+      <div className="overflow-hidden rounded-lg border border-line">
+        <TradingViewWidget
+          kind="stock-heatmap"
+          height={640}
+          config={{
+            exchanges: [],
+            dataSource: "SPX500",
+            grouping: "sector",
+            blockSize: "market_cap_basic",
+            blockColor: "change",
+            hasTopBar: false,
+            isDataSetEnabled: false,
+            isZoomEnabled: true,
+            hasSymbolTooltip: true,
+            isMonoSize: false,
+            width: "100%",
+            height: 640,
+          }}
+        />
+      </div>
+      <p className="mt-2 text-xs text-fg-subtle">S&P 500 종목의 실시간 등락률(크기: 시가총액). 국내 종목은 무료 위젯에서 시세를 제공하지 않아 국내 맵은 PB 판단 기준으로 보여 줍니다.</p>
+    </div>
+  );
+}
+
+export function PBMapView() {
+  const [tab, setTab] = useState<"kr" | "us">("kr");
+  return (
+    <div>
+      <div role="tablist" aria-label="지도 선택" className="mb-4 flex gap-5 border-b border-line">
+        {(
+          [
+            ["kr", "국내 PB 맵"],
+            ["us", "미국 S&P 500 실시간"],
+          ] as const
+        ).map(([k, t]) => (
+          <button
+            key={k}
+            role="tab"
+            aria-selected={tab === k}
+            onClick={() => setTab(k)}
+            className={cn("-mb-px border-b-2 py-2 text-sm font-semibold", tab === k ? "border-fg text-fg" : "border-transparent text-fg-subtle hover:text-fg")}
+          >
+            {t}
+          </button>
+        ))}
+      </div>
+      {tab === "kr" ? <KrMap /> : <UsMap />}
+    </div>
+  );
+}

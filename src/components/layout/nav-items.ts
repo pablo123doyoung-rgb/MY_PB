@@ -1,6 +1,7 @@
 import {
   BookOpenText,
   BriefcaseBusiness,
+  LayoutGrid,
   Newspaper,
   CalendarDays,
   CandlestickChart,
@@ -24,6 +25,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/", label: "홈", en: "Home", icon: LayoutDashboard },
   { href: "/report/", label: "모닝 리포트", en: "Morning Report", icon: Newspaper },
   { href: "/pb/", label: "종목 PB", en: "Daily PB positions", icon: BriefcaseBusiness },
+  { href: "/map/", label: "PB 맵", en: "Daily PB map", icon: LayoutGrid },
   { href: "/briefing/", label: "데일리 브리핑", en: "Daily Briefing", icon: BookOpenText },
   { href: "/market/", label: "마켓", en: "Market Overview", icon: Globe2 },
   { href: "/stocks/", label: "종목 분석", en: "Stock Research", icon: CandlestickChart },

@@ -206,9 +206,14 @@ export function MorningReport() {
             n={++n}
             title="섹터별 PB 시각"
             aside={
-              <Link href="/pb/" className="text-xs font-medium text-fg-muted hover:text-fg">
-                종목 PB 전체 보기
-              </Link>
+              <span className="flex gap-3">
+                <Link href="/map/" className="text-xs font-medium text-fg-muted hover:text-fg">
+                  PB 맵으로 보기
+                </Link>
+                <Link href="/pb/" className="text-xs font-medium text-fg-muted hover:text-fg">
+                  종목 PB 전체
+                </Link>
+              </span>
             }
           >
             <p className="mb-3 text-[13px] text-fg-subtle">

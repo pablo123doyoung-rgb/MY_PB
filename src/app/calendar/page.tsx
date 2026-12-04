@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/common/primitives";
-import { CalendarView } from "@/components/calendar/calendar-view";
+import { LiveEconCalendar } from "@/components/calendar/live-econ-calendar";
 
 export const metadata: Metadata = { title: "경제 일정" };
 
@@ -10,9 +10,9 @@ export default function CalendarPage() {
       <PageHeader
         title="경제 일정"
         en="Economic Calendar"
-        description="FOMC, 금통위, CPI·고용 등 주요 지표와 기업 실적·배당·IPO 일정을 발표 시각, 예상치, 실제치와 함께 확인합니다."
+        description="FOMC, CPI, 고용, 금통위처럼 시장을 움직이는 일정을 한국 시간으로 실시간 확인합니다. 발표되면 실제치가 바로 채워져요."
       />
-      <CalendarView />
+      <LiveEconCalendar />
     </>
   );
 }
