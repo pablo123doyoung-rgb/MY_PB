@@ -306,10 +306,16 @@ export const dartFin: Collector = {
       for (let i = 0; i < chunks.length; i += 4)
         await Promise.all(chunks.slice(i, i + 4).map(fetchChunk));
     }
+    // 같은 계정이 두 번 오는 경우(예: 손익계산서·포괄손익계산서의 순이익)가 있어 첫 번째만 남김
+    const seen = new Set<string>();
+    const unique = rows.filter((r) => {
+      const k = `${r.source}|${r.series_id}|${r.observed_on}`;
+      return seen.has(k) ? false : (seen.add(k), true);
+    });
     const { upsertChunks } = await import("../db");
     const n = await upsertChunks(
       "observations",
-      rows,
+      unique,
       "source,series_id,observed_on",
     );
     return { rows: n, warnings: warnings.slice(0, 15) };
