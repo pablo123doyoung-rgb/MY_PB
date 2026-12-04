@@ -318,20 +318,20 @@ export function MorningReport() {
               {data.sectors.length > 0 && (
                 <Section
                   n={0}
-                  title="섹터별 PB 시각"
+                  title="섹터별 투자의견"
                   aside={
                     <span className="flex gap-3">
                       <Link
                         href="/map/"
                         className="text-xs font-medium text-fg-muted hover:text-fg"
                       >
-                        PB 맵으로 보기
+                        섹터 맵으로 보기
                       </Link>
                       <Link
                         href="/pb/"
                         className="text-xs font-medium text-fg-muted hover:text-fg"
                       >
-                        종목 PB 전체
+                        투자의견 전체
                       </Link>
                     </span>
                   }
@@ -341,8 +341,8 @@ export function MorningReport() {
                     {data.counts.accumulate +
                       data.counts.hold +
                       data.counts.reduce}
-                    개 중 비중 확대 관점 {data.counts.accumulate} · 보유·관망{" "}
-                    {data.counts.hold} · 비중 축소 관점 {data.counts.reduce}
+                    개 중 비중확대 {data.counts.accumulate} · 중립{" "}
+                    {data.counts.hold} · 비중축소 {data.counts.reduce}
                   </p>
                   <div className="divide-y divide-line rounded-lg border border-line">
                     {data.sectors.map((s) => (
@@ -366,11 +366,11 @@ export function MorningReport() {
               {(data.changes.length > 0 ||
                 data.topAccumulate.length > 0 ||
                 data.topReduce.length > 0) && (
-                <Section n={0} title="종목 포지션 — 바뀐 것과 눈여겨볼 것">
+                <Section n={0} title="종목 투자의견 — 바뀐 것과 눈여겨볼 것">
                   {data.changes.length > 0 && (
                     <>
                       <h3 className="mb-1 text-xs font-semibold text-fg-subtle">
-                        어제와 판단이 달라진 종목
+                        직전과 의견이 바뀐 종목
                       </h3>
                       <div className="mb-4">
                         {data.changes.slice(0, 8).map((s) => (
@@ -382,7 +382,7 @@ export function MorningReport() {
                   {data.topAccumulate.length > 0 && (
                     <>
                       <h3 className="mb-1 text-xs font-semibold text-fg-subtle">
-                        근거가 충분한 비중 확대 관점
+                        근거가 충분한 비중확대
                       </h3>
                       <div className="mb-4">
                         {data.topAccumulate.map((s) => (
@@ -652,20 +652,20 @@ export function MorningReport() {
         {data.sectors.length > 0 && (
           <Section
             n={++n}
-            title="섹터별 PB 시각"
+            title="섹터별 투자의견"
             aside={
               <span className="flex gap-3">
                 <Link
                   href="/map/"
                   className="text-xs font-medium text-fg-muted hover:text-fg"
                 >
-                  PB 맵으로 보기
+                  섹터 맵으로 보기
                 </Link>
                 <Link
                   href="/pb/"
                   className="text-xs font-medium text-fg-muted hover:text-fg"
                 >
-                  종목 PB 전체
+                  투자의견 전체
                 </Link>
               </span>
             }
@@ -673,8 +673,8 @@ export function MorningReport() {
             <p className="mb-3 text-[13px] text-fg-subtle">
               오늘 판단한 종목{" "}
               {data.counts.accumulate + data.counts.hold + data.counts.reduce}개
-              중 비중 확대 관점 {data.counts.accumulate} · 보유·관망{" "}
-              {data.counts.hold} · 비중 축소 관점 {data.counts.reduce}
+              중 비중확대 {data.counts.accumulate} · 중립{" "}
+              {data.counts.hold} · 비중축소 {data.counts.reduce}
             </p>
             <div className="divide-y divide-line rounded-lg border border-line">
               {data.sectors.map((s) => (
@@ -700,11 +700,11 @@ export function MorningReport() {
         {(data.changes.length > 0 ||
           data.topAccumulate.length > 0 ||
           data.topReduce.length > 0) && (
-          <Section n={++n} title="종목 포지션 — 바뀐 것과 눈여겨볼 것">
+          <Section n={++n} title="종목 투자의견 — 바뀐 것과 눈여겨볼 것">
             {data.changes.length > 0 && (
               <>
                 <h3 className="mb-1 text-xs font-semibold text-fg-subtle">
-                  어제와 판단이 달라진 종목
+                  직전과 의견이 바뀐 종목
                 </h3>
                 <div className="mb-4">
                   {data.changes.slice(0, 8).map((s) => (
@@ -716,7 +716,7 @@ export function MorningReport() {
             {data.topAccumulate.length > 0 && (
               <>
                 <h3 className="mb-1 text-xs font-semibold text-fg-subtle">
-                  근거가 충분한 비중 확대 관점
+                  근거가 충분한 비중확대
                 </h3>
                 <div className="mb-4">
                   {data.topAccumulate.map((s) => (

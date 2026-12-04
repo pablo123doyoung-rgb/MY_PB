@@ -13,8 +13,8 @@ export interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   { href: "/", label: "홈", en: "Home", icon: LayoutDashboard },
   { href: "/report/", label: "모닝 노트", en: "Morning Note", icon: Newspaper, short: "노트" },
-  { href: "/pb/", label: "종목 PB", en: "Daily PB positions", icon: BriefcaseBusiness, short: "종목" },
-  { href: "/map/", label: "PB 맵", en: "Daily PB map", icon: LayoutGrid, short: "맵" },
+  { href: "/pb/", label: "투자의견", en: "Investment views", icon: BriefcaseBusiness, short: "투자의견" },
+  { href: "/map/", label: "섹터 맵", en: "Sector map", icon: LayoutGrid, short: "섹터맵" },
   { href: "/news/", label: "뉴스", en: "News", icon: Rss },
   { href: "/calendar/", label: "경제 일정", en: "Economic Calendar", icon: CalendarDays },
   { href: "/watchlist/", label: "관심종목", en: "Watchlist", icon: Star },

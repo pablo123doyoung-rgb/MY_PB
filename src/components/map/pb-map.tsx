@@ -104,14 +104,15 @@ function Seg<T extends string>({ value, options, onChange, label }: { value: T; 
   );
 }
 
-/* ═══════════ 국내 PB 맵 ═══════════ */
+/* ═══════════ 국내 섹터 맵 (투자의견) ═══════════ */
 function KrMap() {
   const { data, loading, error, reload } = useAsync<{ date: string | null; sectors: MapSector[] }>(async () => {
     const r = await fetch("/api/live/pb-map", { cache: "no-store" });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     return r.json();
   }, []);
-  const [sizeBy, setSizeBy] = useState<SizeBy>("revenue");
+  // 기본은 종목마다 같은 크기 — 매출 기준이면 은행처럼 매출 개념이 다른 업종이 지나치게 작아진다
+  const [sizeBy, setSizeBy] = useState<SizeBy>("equal");
   const [colorBy, setColorBy] = useState<ColorBy>("position");
   // 개인 모드: 관리자 로그인 상태면 전일 종가·등락률·시가총액을 받아 옴 (공개 방문자에게는 401)
   const [px, setPx] = useState<{ asOf: string | null; prices: Record<string, Px> } | null>(null);
@@ -152,7 +153,7 @@ function KrMap() {
       { x: 0, y: 0, w: W, h: H },
     );
     return outer.map((o) => {
-      const head = o.h > 40 && o.w > 44 ? 18 : 0;
+      const head = o.h > 36 && o.w > 40 ? 22 : 0;
       const inner = squarify(o.data.items, { x: o.x + 1, y: o.y + head + 1, w: o.w - 2, h: o.h - head - 2 });
       return { ...o, head, inner };
     });
@@ -160,7 +161,7 @@ function KrMap() {
 
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (loading) return <SkeletonLines lines={12} />;
-  if (!data?.sectors.length) return <EmptyState title="아직 오늘의 PB 맵이 없어요" description="매일 아침 종목 판단이 끝나면 지도가 채워집니다." />;
+  if (!data?.sectors.length) return <EmptyState title="아직 섹터 맵이 없어요" description="매일 아침 투자의견이 나오면 지도가 채워집니다." />;
 
   const all = data.sectors.flatMap((s) => s.stocks);
   const count = (p: Position) => all.filter((s) => s.position === p).length;
@@ -173,18 +174,18 @@ function KrMap() {
             label="색"
             value={colorBy}
             onChange={setColorBy}
-            options={[...(px ? ([["pct", "전일 등락률"]] as [ColorBy, string][]) : []), ["position", "PB 포지션"], ["opYoY", "영업이익 증가율"]]}
+            options={[...(px ? ([["pct", "전일 등락률"]] as [ColorBy, string][]) : []), ["position", "투자의견"], ["opYoY", "영업이익 증가율"]]}
           />
           <Seg
             label="크기"
             value={sizeBy}
             onChange={setSizeBy}
-            options={[...(px ? ([["cap", "시가총액"]] as [SizeBy, string][]) : []), ["revenue", "분기 매출"], ["op", "분기 영업이익"], ["equal", "같게"]]}
+            options={[...(px ? ([["cap", "시가총액"]] as [SizeBy, string][]) : []), ["equal", "종목 수"], ["revenue", "분기 매출"], ["op", "분기 영업이익"]]}
           />
         </div>
         <p className="text-xs text-fg-subtle">
           {px?.asOf ? `시세 ${fmtDateLong(px.asOf)} 종가 (나만 보임) · ` : ""}
-          {data.date ? `${fmtDateLong(data.date)} 아침 판단` : ""} · {all.length}종목 · 확대 {count("accumulate")} · 관망 {count("hold")} · 축소 {count("reduce")}
+          {data.date ? `${fmtDateLong(data.date)} 아침 기준` : ""} · {all.length}종목 · 비중확대 {count("accumulate")} · 중립 {count("hold")} · 비중축소 {count("reduce")}
         </p>
       </div>
 
@@ -195,11 +196,11 @@ function KrMap() {
             {o.head > 0 && (
               <Link
                 href={`/pb/?sector=${encodeURIComponent(o.data.sec.sector)}`}
-                className="absolute flex items-center gap-1 truncate px-1 text-[11.5px] font-semibold text-fg hover:underline"
+                className="absolute flex items-center justify-between gap-1 truncate bg-surface px-1.5 text-[12px] font-bold text-fg hover:underline"
                 style={{ left: o.x, top: o.y, width: o.w, height: o.head }}
               >
                 <span className="truncate">{o.data.sec.sector}</span>
-                {o.data.sec.position && <PositionBadge p={o.data.sec.position} className="!px-1 !py-0 text-[10px]" />}
+                {o.data.sec.position && o.w > 110 && <PositionBadge p={o.data.sec.position} size="xs" />}
               </Link>
             )}
             {o.inner.map((r) => {
@@ -232,7 +233,7 @@ function KrMap() {
                   )}
                   {showSub && (
                     <span className="num font-medium opacity-95" style={{ fontSize: Math.max(10, fs * 0.72) }}>
-                      {colorBy === "pct" ? pct(p?.pct ?? null) : colorBy === "position" ? POSITION_LABEL[s.position].replace(" 관점", "") : pct(s.opYoY)}
+                      {colorBy === "pct" ? pct(p?.pct ?? null) : colorBy === "position" ? POSITION_LABEL[s.position] : pct(s.opYoY)}
                     </span>
                   )}
                   {changed && showName && <span className="absolute right-1 top-0.5 text-[10px] font-bold">●</span>}
@@ -326,8 +327,8 @@ function KrMap() {
             <span className="num">-50% … +50%</span>
           </span>
         )}
-        <span>● 어제와 판단이 바뀐 종목</span>
-        <span>크기: {sizeBy === "cap" ? "시가총액" : sizeBy === "revenue" ? "최근 분기 매출" : sizeBy === "op" ? "최근 분기 영업이익(적자는 최소 크기)" : "모두 같게"}</span>
+        <span>● 직전과 의견이 바뀐 종목</span>
+        <span>크기: {sizeBy === "cap" ? "시가총액" : sizeBy === "revenue" ? "최근 분기 매출" : sizeBy === "op" ? "최근 분기 영업이익(적자는 최소 크기)" : "종목마다 같게"}</span>
       </div>
     </div>
   );
@@ -357,7 +358,7 @@ function UsMap() {
           }}
         />
       </div>
-      <p className="mt-2 text-xs text-fg-subtle">S&P 500 종목의 실시간 등락률(크기: 시가총액). 국내 종목은 무료 위젯에서 시세를 제공하지 않아 국내 맵은 PB 판단 기준으로 보여 줍니다.</p>
+      <p className="mt-2 text-xs text-fg-subtle">S&P 500 종목의 실시간 등락률(크기: 시가총액). 국내 맵은 시세 대신 MY PB 투자의견으로 칠합니다.</p>
     </div>
   );
 }
@@ -369,7 +370,7 @@ export function PBMapView() {
       <div role="tablist" aria-label="지도 선택" className="mb-4 flex gap-5 border-b border-line">
         {(
           [
-            ["kr", "국내 PB 맵"],
+            ["kr", "국내 투자의견"],
             ["us", "미국 S&P 500 실시간"],
           ] as const
         ).map(([k, t]) => (

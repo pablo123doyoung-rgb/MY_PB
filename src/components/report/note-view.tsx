@@ -173,11 +173,34 @@ export function NoteView({ note, marketBlock, extra }: { note: MorningNote; mark
       {/* 결론 */}
       <section id="call" className="scroll-mt-28">
         <div className="rounded-xl border border-line-strong p-5 sm:p-6">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className={cn("rounded-md px-2.5 py-1 text-[13px] font-bold", st.cls)}>오늘 시장 {st.label}</span>
-            <span className="text-[12px] text-fg-subtle">{CONF[note.marketCall.confidence]}</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className={cn("inline-flex items-baseline gap-2 rounded-lg px-3.5 py-2", st.cls)}>
+              <span className="text-[12.5px] font-semibold opacity-80">오늘 시장 판단</span>
+              <span className="text-[22px] font-extrabold leading-none tracking-tight">{st.label}</span>
+            </span>
+            <span className="text-[12.5px] font-medium text-fg-subtle">{CONF[note.marketCall.confidence]}</span>
           </div>
-          <p className="mt-3 text-[19px] font-bold leading-snug text-fg">{note.marketCall.headline}</p>
+          <p className="mt-3.5 text-[19px] font-bold leading-snug text-fg">{note.marketCall.headline}</p>
+          {(note.strategy.overweight.length > 0 || note.strategy.underweight.length > 0) && (
+            <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 text-[13.5px]">
+              {(
+                [
+                  ["비중확대", note.strategy.overweight, "bg-up text-white", "▲"],
+                  ["비중축소", note.strategy.underweight, "bg-down text-white", "▼"],
+                ] as const
+              ).map(([label, list, cls, icon]) =>
+                list.length ? (
+                  <span key={label} className="inline-flex flex-wrap items-center gap-1.5">
+                    <span className={cn("rounded-md px-2 py-0.5 text-[12px] font-bold", cls)}>
+                      <span aria-hidden className="mr-0.5 text-[9px]">{icon}</span>
+                      {label}
+                    </span>
+                    <b className="font-semibold text-fg">{list.map((x) => x.sector).join(" · ")}</b>
+                  </span>
+                ) : null,
+              )}
+            </div>
+          )}
           <p className="mt-2.5 text-[15px] leading-[1.75] text-fg-muted">{note.marketCall.summary}</p>
           {note.marketCall.kospiBias && (
             <div className="mt-4 border-l-2 border-fg pl-3">
@@ -226,8 +249,8 @@ export function NoteView({ note, marketBlock, extra }: { note: MorningNote; mark
         <div className="mt-4 grid gap-4 sm:grid-cols-2">
           {(
             [
-              ["비중 확대", note.strategy.overweight, "text-up"],
-              ["비중 축소", note.strategy.underweight, "text-down"],
+              ["비중확대", note.strategy.overweight, "text-up"],
+              ["비중축소", note.strategy.underweight, "text-down"],
             ] as const
           ).map(([t, list, cls]) =>
             list.length ? (

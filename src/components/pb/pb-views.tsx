@@ -9,10 +9,17 @@ import { EmptyState, ErrorState, Panel } from "@/components/common/primitives";
 import { SkeletonLines } from "@/components/ui/skeleton";
 import { PrivateQuote } from "./private-quote";
 import { quoteUrl } from "@/components/common/price-cell";
+import { KR_SECTORS } from "@/lib/kr-universe";
 
 export type Position = "accumulate" | "hold" | "reduce";
-export const POSITION_LABEL: Record<Position, string> = { accumulate: "비중 확대 관점", hold: "보유·관망", reduce: "비중 축소 관점" };
-const POSITION_SHORT: Record<Position, string> = { accumulate: "확대", hold: "관망", reduce: "축소" };
+/** 증권사 리서치의 투자의견 표기(비중확대·중립·비중축소)를 따른다 */
+export const POSITION_LABEL: Record<Position, string> = { accumulate: "비중확대", hold: "중립", reduce: "비중축소" };
+export const POSITION_HINT: Record<Position, string> = {
+  accumulate: "실적·업황·매크로가 우호적 — 비중을 늘려 볼 만한 구간",
+  hold: "좋고 나쁜 신호가 섞임 — 보유는 유지하고 확인할 때",
+  reduce: "실적 악화나 구조적 악재 — 비중을 줄여 볼 구간",
+};
+export const POSITION_ICON: Record<Position, string> = { accumulate: "▲", hold: "■", reduce: "▼" };
 const CONF_LABEL = { high: "근거 충분", medium: "근거 보통", low: "근거 부족" } as const;
 
 interface StockRow {
@@ -34,6 +41,7 @@ interface Sector {
   risks: string[];
   leaders: string[];
   date: string;
+  previous?: Position | null;
 }
 
 async function getJson<T>(url: string): Promise<T> {
@@ -42,28 +50,32 @@ async function getJson<T>(url: string): Promise<T> {
   return r.json();
 }
 
-export function PositionBadge({ p, size = "sm", className }: { p: Position; size?: "sm" | "lg"; className?: string }) {
+/** 투자의견 배지 — 화면에서 가장 먼저 눈에 들어와야 하는 정보라 색을 꽉 채운다 (한국식: 빨강=확대, 파랑=축소) */
+export function PositionBadge({ p, size = "sm", className }: { p: Position; size?: "xs" | "sm" | "md" | "lg"; className?: string }) {
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center rounded-md font-semibold",
-        size === "lg" ? "px-3 py-1.5 text-[15px]" : "px-1.5 py-0.5 text-2xs",
-        p === "accumulate" ? "bg-up-soft text-up" : p === "reduce" ? "bg-down-soft text-down" : "bg-surface-2 text-fg-muted",
+        "inline-flex shrink-0 items-center justify-center gap-1 rounded-md font-bold tracking-[-0.01em]",
+        size === "lg" ? "px-4 py-2 text-[18px]" : size === "md" ? "px-2.5 py-1 text-[13.5px]" : size === "sm" ? "min-w-[4.25rem] px-2 py-[3px] text-[12.5px]" : "px-1.5 py-px text-[11px]",
+        p === "accumulate" ? "bg-up text-white" : p === "reduce" ? "bg-down text-white" : "bg-fg/10 text-fg",
         className,
       )}
     >
-      {size === "lg" ? POSITION_LABEL[p] : POSITION_SHORT[p]}
+      <span aria-hidden className={size === "xs" ? "text-[8px]" : "text-[10px]"}>
+        {POSITION_ICON[p]}
+      </span>
+      {POSITION_LABEL[p]}
     </span>
   );
 }
 
-function Change({ prev, now }: { prev: Position | null; now: Position }) {
+export function Change({ prev, now, strong }: { prev: Position | null; now: Position; strong?: boolean }) {
   if (!prev || prev === now) return null;
   return (
-    <span className="inline-flex items-center gap-0.5 text-2xs text-fg-subtle">
-      {POSITION_SHORT[prev]}
-      <ArrowRight className="size-3" aria-hidden />
-      <span className="font-semibold text-fg">{POSITION_SHORT[now]}</span>
+    <span className={cn("inline-flex items-center gap-1 font-semibold", strong ? "text-[13px] text-fg" : "text-[11.5px] text-fg-muted")}>
+      <span className="text-fg-subtle line-through decoration-fg-subtle/50">{POSITION_LABEL[prev]}</span>
+      <ArrowRight className="size-3.5" aria-hidden />
+      <span className={now === "accumulate" ? "text-up" : now === "reduce" ? "text-down" : "text-fg"}>{POSITION_LABEL[now]}</span>
     </span>
   );
 }
@@ -87,7 +99,8 @@ export function PBList() {
         (!kw || s.name.toLowerCase().includes(kw) || s.ticker.includes(kw) || s.sector.toLowerCase().includes(kw)) &&
         (only === "all" || (only === "changed" ? s.previous && s.previous !== s.position : s.position === only)),
     );
-    const order = Array.from(new Set([...data.sectors.map((s) => s.sector), ...data.stocks.map((s) => s.sector)]));
+    // 섹터 순서는 고정(반도체부터) — 매일 같은 자리에서 찾을 수 있게
+    const order = Array.from(new Set([...KR_SECTORS, ...data.sectors.map((s) => s.sector), ...data.stocks.map((s) => s.sector)]));
     return order
       .map((sec) => ({ sector: data.sectors.find((s) => s.sector === sec) ?? null, name: sec, stocks: filtered.filter((s) => s.sector === sec) }))
       .filter((g) => g.stocks.length || (!kw && only === "all" && g.sector));
@@ -96,54 +109,130 @@ export function PBList() {
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (loading || !data) return <SkeletonLines lines={10} />;
   if (!data.stocks.length)
-    return <EmptyState title="아직 생성된 PB 포지션이 없습니다" description="매일 아침 06시대에 공시·실적·뉴스·매크로를 바탕으로 새로 판단합니다." />;
+    return <EmptyState title="아직 투자의견이 없습니다" description="매일 아침 06시대에 공시·실적·뉴스·매크로를 바탕으로 새로 판단합니다." />;
 
   const count = (p: Position) => data.stocks.filter((s) => s.position === p).length;
-  const changed = data.stocks.filter((s) => s.previous && s.previous !== s.position).length;
+  const isChanged = (s: StockRow) => Boolean(s.previous && s.previous !== s.position);
+  const changed = data.stocks.filter(isChanged).length;
   const date = data.stocks.map((s) => s.date).sort().at(-1);
+  // 오늘 아침에 바뀐 의견 — 가장 궁금한 정보라 맨 위에
+  const rank = { accumulate: 2, hold: 1, reduce: 0 } as const;
+  const todayChanges = data.stocks
+    .filter((s) => s.date === date && isChanged(s))
+    .sort((x, y) => Math.abs(rank[y.position] - rank[y.previous!]) - Math.abs(rank[x.position] - rank[x.previous!]));
+  const sectorChanges = data.sectors.filter((s) => s.date === date && s.previous && s.previous !== s.position);
+
+  const FILTERS: [Position, string][] = [
+    ["accumulate", "border-up/50"],
+    ["hold", "border-line-strong"],
+    ["reduce", "border-down/50"],
+  ];
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="포지션 필터">
-          {(
-            [
-              ["all", `전체 ${data.stocks.length}`],
-              ["accumulate", `비중 확대 ${count("accumulate")}`],
-              ["hold", `보유·관망 ${count("hold")}`],
-              ["reduce", `비중 축소 ${count("reduce")}`],
-              ["changed", `최근 바뀜 ${changed}`],
-            ] as const
-          ).map(([k, l]) => (
+    <div className="space-y-7">
+      {(todayChanges.length > 0 || sectorChanges.length > 0) && (
+        <section aria-label="오늘 바뀐 투자의견" className="rounded-xl border border-line-strong p-4 md:p-5">
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 className="text-[17px] font-bold text-fg">오늘 바뀐 투자의견</h2>
+            {date && <span className="text-xs text-fg-subtle">{fmtDate(date)} 아침</span>}
+          </div>
+          {sectorChanges.length > 0 && (
+            <ul className="mt-3 flex flex-wrap gap-2">
+              {sectorChanges.map((s) => (
+                <li key={s.sector}>
+                  <button onClick={() => setQ(s.sector)} className="inline-flex items-center gap-2 rounded-full border border-line px-3 py-1.5 text-[13px] hover:bg-surface-2">
+                    <b className="text-fg">{s.sector} 섹터</b>
+                    <Change prev={s.previous ?? null} now={s.position} />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {todayChanges.length > 0 && (
+            <ul className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+              {todayChanges.slice(0, 9).map((s) => (
+                <li key={s.ticker}>
+                  <Link href={`/pb/${s.ticker}`} className="block h-full rounded-lg bg-surface-2 p-3 hover:bg-surface-3">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="truncate text-[15px] font-bold text-fg">{s.name}</p>
+                        <p className="text-2xs text-fg-subtle">{s.sector}</p>
+                      </div>
+                      <PositionBadge p={s.position} />
+                    </div>
+                    <div className="mt-1.5">
+                      <Change prev={s.previous} now={s.position} strong />
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-[12.5px] leading-snug text-fg-muted">{s.headline}</p>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
+          {todayChanges.length > 9 && (
+            <button onClick={() => setOnly("changed")} className="mt-3 text-xs font-semibold text-fg-muted hover:text-fg">
+              바뀐 종목 {todayChanges.length}개 모두 보기
+            </button>
+          )}
+        </section>
+      )}
+
+      <div className="space-y-3">
+        <div className="grid grid-cols-3 gap-2" role="group" aria-label="투자의견별로 보기">
+          {FILTERS.map(([p, border]) => (
             <button
-              key={k}
-              onClick={() => setOnly(k)}
-              aria-pressed={only === k}
-              className={cn("rounded-full border px-3 py-1.5 text-xs", only === k ? "border-accent bg-accent/10 font-semibold text-accent" : "border-line text-fg-muted hover:border-line-strong")}
+              key={p}
+              onClick={() => setOnly(only === p ? "all" : p)}
+              aria-pressed={only === p}
+              className={cn("rounded-lg border-2 px-3 py-2.5 text-left transition-colors", only === p ? border + " bg-surface-2" : "border-line hover:border-line-strong")}
             >
-              {l}
+              <PositionBadge p={p} size="xs" />
+              <p className="num mt-1 text-[22px] font-bold leading-none text-fg">
+                {count(p)}
+                <span className="ml-0.5 text-[12px] font-medium text-fg-subtle">종목</span>
+              </p>
+              <p className="mt-1 hidden text-[11.5px] leading-snug text-fg-subtle sm:block">{POSITION_HINT[p]}</p>
             </button>
           ))}
         </div>
-        <label className="relative block md:w-64">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" aria-hidden />
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="종목·섹터 검색" className="h-9 w-full rounded-md border border-line-strong bg-surface pl-8 pr-3 text-sm" aria-label="종목·섹터 검색" />
-        </label>
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-wrap gap-1.5">
+            {(
+              [
+                ["all", `전체 ${data.stocks.length}`],
+                ["changed", `의견 바뀜 ${changed}`],
+              ] as const
+            ).map(([k, l]) => (
+              <button
+                key={k}
+                onClick={() => setOnly(k)}
+                aria-pressed={only === k}
+                className={cn("rounded-full border px-3 py-1.5 text-xs", only === k ? "border-fg bg-fg font-semibold text-bg" : "border-line text-fg-muted hover:border-line-strong")}
+              >
+                {l}
+              </button>
+            ))}
+          </div>
+          <label className="relative block sm:w-64">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" aria-hidden />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="종목·섹터 검색" className="h-9 w-full rounded-md border border-line-strong bg-surface pl-8 pr-3 text-sm" aria-label="종목·섹터 검색" />
+          </label>
+        </div>
+        {date && <p className="text-2xs text-fg-subtle">최근 판단 {fmtDate(date)} 아침 · 새 공시·뉴스가 있는 섹터는 매일 아침 다시 판단하고, 나머지는 직전 의견을 유지합니다</p>}
       </div>
-      {date && <p className="text-2xs text-fg-subtle">최근 판단 {fmtDate(date)} · 새 공시·뉴스가 있는 섹터는 매일 아침 다시 판단하고, 나머지는 직전 판단을 유지합니다</p>}
 
       <div className="grid gap-4 lg:grid-cols-2">
         {grouped.map((g) => (
           <section key={g.name} className="min-w-0 rounded-lg border border-line bg-surface" aria-label={g.name}>
             <header className="border-b border-line px-4 py-3">
-              <div className="flex items-center gap-2">
-                <h2 className="text-[15px] font-semibold text-fg">{g.name}</h2>
-                {g.sector && <PositionBadge p={g.sector.position} />}
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-[16px] font-bold text-fg">{g.name}</h2>
+                {g.sector && <PositionBadge p={g.sector.position} size="md" />}
               </div>
               {g.sector && (
                 <>
-                  <p className="mt-1.5 text-[13px] font-medium text-fg">{g.sector.headline}</p>
-                  <p className="mt-1 text-[12.5px] leading-relaxed text-fg-muted">{g.sector.comment}</p>
+                  <p className="mt-1.5 text-[13.5px] font-semibold leading-snug text-fg">{g.sector.headline}</p>
+                  <p className="mt-1 line-clamp-3 text-[12.5px] leading-relaxed text-fg-muted">{g.sector.comment}</p>
                 </>
               )}
             </header>
@@ -151,13 +240,11 @@ export function PBList() {
               {g.stocks.map((s) => (
                 <li key={s.ticker}>
                   <Link href={`/pb/${s.ticker}`} className="flex items-start gap-3 px-4 py-2.5 hover:bg-surface-2">
-                    <div className="w-[7.5rem] shrink-0">
-                      <p className="truncate text-[13.5px] font-semibold text-fg">{s.name}</p>
-                      <p className="num text-2xs text-fg-subtle">{s.ticker}</p>
-                    </div>
+                    <PositionBadge p={s.position} className="mt-0.5" />
                     <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        <PositionBadge p={s.position} />
+                      <div className="flex flex-wrap items-baseline gap-x-2">
+                        <p className="text-[14px] font-semibold text-fg">{s.name}</p>
+                        <p className="num text-2xs text-fg-subtle">{s.ticker}</p>
                         <Change prev={s.previous} now={s.position} />
                       </div>
                       <p className="mt-0.5 line-clamp-2 text-[12.5px] leading-snug text-fg-muted">{s.headline}</p>
@@ -227,7 +314,7 @@ export function PBDetail({ ticker }: { ticker: string }) {
   return (
     <div className="space-y-5">
       <Link href="/pb" className="inline-flex items-center gap-1 text-xs text-fg-muted hover:text-fg">
-        <ArrowLeft className="size-3.5" aria-hidden /> 종목 PB 목록
+        <ArrowLeft className="size-3.5" aria-hidden /> 투자의견 목록
       </Link>
 
       <section className="rounded-lg border border-line bg-surface p-5">
@@ -244,10 +331,15 @@ export function PBDetail({ ticker }: { ticker: string }) {
           </div>
           {l && (
             <div className="text-right">
+              <p className="mb-1 text-2xs font-semibold text-fg-subtle">MY PB 투자의견</p>
               <PositionBadge p={l.position} size="lg" />
-              <p className="mt-1.5 text-2xs text-fg-subtle">
+              {l.previous && l.previous !== l.position && (
+                <div className="mt-1.5">
+                  <Change prev={l.previous} now={l.position} strong />
+                </div>
+              )}
+              <p className="mt-1 text-2xs text-fg-subtle">
                 {fmtDate(l.date)} 아침 · {CONF_LABEL[l.confidence]}
-                {l.previous && l.previous !== l.position && <> · 이전 {POSITION_LABEL[l.previous]}</>}
               </p>
             </div>
           )}
@@ -255,7 +347,7 @@ export function PBDetail({ ticker }: { ticker: string }) {
         {l ? (
           <p className="mt-4 text-[17px] font-semibold leading-snug text-fg">{l.headline}</p>
         ) : (
-          <p className="mt-4 text-sm text-fg-muted">아직 이 종목의 PB 판단이 없습니다. 매일 아침 06시대에 생성됩니다.</p>
+          <p className="mt-4 text-sm text-fg-muted">아직 이 종목의 투자의견이 없습니다. 매일 아침 새로 판단합니다.</p>
         )}
       </section>
 

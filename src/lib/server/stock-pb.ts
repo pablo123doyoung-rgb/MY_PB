@@ -14,7 +14,7 @@ import { buildMacroFacts, loadObservations } from "./market-data";
  */
 
 export type Position = "accumulate" | "hold" | "reduce";
-export const POSITION_LABEL: Record<Position, string> = { accumulate: "비중 확대 관점", hold: "보유·관망", reduce: "비중 축소 관점" };
+export const POSITION_LABEL: Record<Position, string> = { accumulate: "비중확대", hold: "중립", reduce: "비중축소" };
 
 export interface StockPB {
   date: string;

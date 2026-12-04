@@ -4,11 +4,12 @@ import { IndicatorGrid } from "@/components/home/indicator-grid";
 import { LiveTape } from "@/components/common/tradingview";
 import { NewsList } from "@/components/common/news-list";
 import { NoteHero } from "@/components/home/note-hero";
+import { ViewsDigest } from "@/components/home/views-digest";
 import { PBMapView } from "@/components/map/pb-map";
 
 /**
  * 홈 = 매일 아침 5분 동선
- * ① 오늘의 모닝 노트(결론) → ② 핵심 지표 → ③ PB 맵 → ④ 뉴스
+ * ① 오늘의 모닝 노트(결론) → ② 바뀐 투자의견 → ③ 핵심 지표 → ④ 섹터 맵 → ⑤ 뉴스
  */
 function H({ id, title, more }: { id: string; title: string; more?: { href: string; label: string } }) {
   return (
@@ -33,6 +34,8 @@ export default function HomePage() {
 
       <NoteHero />
 
+      <ViewsDigest />
+
       <section aria-label="주요 지표">
         <IndicatorGrid />
         <div className="mt-3">
@@ -40,8 +43,8 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section aria-label="PB 맵">
-        <H id="kr-map" title="오늘의 PB 맵" more={{ href: "/map/", label: "크게 보기" }} />
+      <section aria-label="섹터 맵">
+        <H id="kr-map" title="섹터 맵 · 오늘의 투자의견" more={{ href: "/map/", label: "크게 보기" }} />
         <PBMapView />
       </section>
 
