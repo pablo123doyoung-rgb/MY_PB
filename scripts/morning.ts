@@ -2,7 +2,7 @@
  * 매일 아침 GitHub Actions에서 실행하는 모닝 파이프라인
  *  1) 뉴스 수집 (간밤 미국 장 마감 뉴스 포함)  2) 주요 기사 PB 코멘트
  *  3) 기본 브리핑·생각의 흐름 카드  4) PB 모닝 노트(초안 → 데스크 검토)  5) 섹터·종목 PB (노트를 하우스 뷰로 반영)
- * 사용: npx tsx scripts/morning.ts [--force] [--only=note|stock]
+ * 사용: npx tsx scripts/morning.ts [--no-force] [--only=brief|note|stock]
  */
 import { runCollectors } from "../src/lib/server/collectors";
 import { generateAndSave, notify } from "../src/lib/server/generate";
@@ -31,8 +31,8 @@ const log = (...a: unknown[]) => console.log(`[${Math.round((Date.now() - t0) / 
   if (!only) {
     await step("뉴스 수집", () => runCollectors(["news"]));
     await step("기사 코멘트", () => runPulse());
-    await step("기본 브리핑", () => generateAndSave({ force }));
   }
+  if (!only || only === "brief") await step("기본 브리핑", () => generateAndSave({ force }));
   if (!only || only === "note") await step("모닝 노트", () => runMorningNote());
   if (!only || only === "stock") await step("종목 PB", () => runStockPB({ concurrency: 4 }));
 

@@ -359,7 +359,14 @@ ${JSON.stringify(input.watchlist)}`;
   stockNotes.splice(0, stockNotes.length, ...cleanNotes);
   yesterdayCheck.splice(0, yesterdayCheck.length, ...cleanCheck);
   for (const r of removed) unverified.add(`(삭제) ${r.slice(0, 80)}`);
-  // 금지 표현 검사
+  // 금지 표현이 든 문장도 지움 (대체 모델이 '무조건', '확실한 수익' 같은 표현을 쓰는 경우 대비)
+  const hasBanned = (t: string) => BANNED.some((p) => t.includes(p));
+  const removedBanned: string[] = [];
+  Object.assign(briefing, scrubDeep(briefing, hasBanned, removedBanned));
+  Object.assign(marketView, scrubDeep(marketView, hasBanned, removedBanned));
+  stockNotes.splice(0, stockNotes.length, ...scrubDeep(stockNotes, hasBanned, removedBanned));
+  yesterdayCheck.splice(0, yesterdayCheck.length, ...scrubDeep(yesterdayCheck, hasBanned, removedBanned));
+  for (const r of removedBanned) unverified.add(`(삭제·표현) ${r.slice(0, 80)}`);
   const fullText = JSON.stringify({ briefing, marketView, stockNotes, yesterdayCheck });
   for (const p of BANNED) if (fullText.includes(p)) banned.add(p.trim());
 
@@ -403,7 +410,7 @@ export async function generateAndSave(opts: { date?: string; force?: boolean } =
   // 같은 날 이미 만들어 둔 모닝 노트는 유지
   const prev = (existing?.content ?? {}) as { note?: unknown; noteReview?: unknown };
   const content = { ...generated, ...(prev.note ? { note: prev.note, noteReview: prev.noteReview } : {}) };
-  const clean = content.review.unverifiedNumbers.filter((u) => !u.startsWith("(삭제)")).length === 0 && content.review.bannedPhrases.length === 0 && content.review.warnings.length === 0;
+  const clean = content.review.unverifiedNumbers.filter((u) => !u.startsWith("(삭제")).length === 0 && content.review.bannedPhrases.length === 0 && content.review.warnings.length === 0;
   const autoPublish = process.env.AUTO_PUBLISH === "true" && clean;
   const nowIso = new Date().toISOString();
   const { error } = await c.from("briefings").upsert(
