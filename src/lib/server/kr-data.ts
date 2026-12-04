@@ -63,10 +63,10 @@ export async function loadFinancials(tickers: string[]): Promise<Map<string, Fin
   for (const [t, list] of byTicker) {
     const latest = list.map((r) => r.observed_on).sort().pop()!;
     const cur = list.filter((r) => r.observed_on === latest);
-    const get = (acc: string) => cur.find((r) => r.series_id === `${t}|${acc}`);
-    const rev = get("매출액");
-    const op = get("영업이익");
-    const net = get("당기순이익");
+    const get = (...accs: string[]) => accs.map((acc) => cur.find((r) => r.series_id === `${t}|${acc}`)).find(Boolean);
+    const rev = get("매출액", "수익(매출액)", "영업수익");
+    const op = get("영업이익", "영업이익(손실)");
+    const net = get("당기순이익", "당기순이익(손실)", "분기순이익", "분기순이익(손실)", "반기순이익", "반기순이익(손실)");
     const debt = get("부채총계");
     const eq = get("자본총계");
     const m = (o: Obs | undefined, k: string) => (o?.meta?.[k] as number | null | undefined) ?? null;

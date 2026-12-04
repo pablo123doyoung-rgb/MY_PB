@@ -208,7 +208,13 @@ interface Detail {
   sector: Sector | null;
 }
 
-const won = (v: number | null) => (v === null ? "–" : `${v.toLocaleString("ko-KR")}억`);
+/** 억원 → 읽기 쉬운 금액 (1조 이상은 조, 소수 1자리) */
+const won = (v: number | null) => {
+  if (v === null) return "–";
+  const a = Math.abs(v);
+  if (a >= 10_000) return `${(v / 10_000).toLocaleString("ko-KR", { maximumFractionDigits: a >= 100_000 ? 1 : 2 })}조`;
+  return `${v.toLocaleString("ko-KR")}억`;
+};
 const pctTxt = (v: number | null) => (v === null ? "–" : `${v > 0 ? "+" : ""}${v}%`);
 
 export function PBDetail({ ticker }: { ticker: string }) {
@@ -301,7 +307,6 @@ export function PBDetail({ ticker }: { ticker: string }) {
               </div>
             ))}
           </div>
-          <p className="mt-2 text-2xs text-fg-subtle">출처: 금융감독원 전자공시 정기보고서 주요계정</p>
         </Panel>
       )}
 

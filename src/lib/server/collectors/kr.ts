@@ -1,24 +1,78 @@
 import { unzipSync } from "fflate";
 import { KR_UNIVERSE } from "@/lib/kr-universe";
 import { env } from "../env";
-import { compact, dashed, getJson, kstDate, toNumber, type Collector, type ObservationRow } from "./types";
+import {
+  compact,
+  dashed,
+  getJson,
+  kstDate,
+  toNumber,
+  type Collector,
+  type ObservationRow,
+} from "./types";
 
 /* ═══════════ 국내 종목 유니버스 + 분기 재무 (Open DART) ═══════════ */
 
-const REPORT_END: Record<string, string> = { "11013": "03-31", "11012": "06-30", "11014": "09-30", "11011": "12-31" };
-const REPORT_LABEL: Record<string, string> = { "11013": "1분기", "11012": "반기", "11014": "3분기", "11011": "사업보고서" };
-const ACCOUNTS = new Set(["매출액", "영업이익", "당기순이익", "자산총계", "부채총계", "자본총계", "이익잉여금"]);
+const REPORT_END: Record<string, string> = {
+  "11013": "03-31",
+  "11012": "06-30",
+  "11014": "09-30",
+  "11011": "12-31",
+};
+const REPORT_LABEL: Record<string, string> = {
+  "11013": "1분기",
+  "11012": "반기",
+  "11014": "3분기",
+  "11011": "사업보고서",
+};
+// 회사·보고서마다 계정 이름이 조금씩 달라 별칭까지 받아 둔다 (읽을 때 kr-data.ts에서 하나로 합침)
+const ACCOUNTS = new Set([
+  "매출액",
+  "수익(매출액)",
+  "영업수익",
+  "영업이익",
+  "영업이익(손실)",
+  "당기순이익",
+  "당기순이익(손실)",
+  "분기순이익",
+  "분기순이익(손실)",
+  "반기순이익",
+  "반기순이익(손실)",
+  "자산총계",
+  "부채총계",
+  "자본총계",
+  "이익잉여금",
+]);
 
 /** 지금 시점에 공시돼 있을 가능성이 높은 보고서 순서 (법정 제출기한 기준) */
 function reportCandidates(): [number, string][] {
   const now = new Date(Date.now() + 9 * 3600_000);
   const y = now.getUTCFullYear();
   const md = (now.getUTCMonth() + 1) * 100 + now.getUTCDate();
-  if (md >= 1120) return [[y, "11014"], [y, "11012"]];
-  if (md >= 820) return [[y, "11012"], [y, "11013"]];
-  if (md >= 520) return [[y, "11013"], [y - 1, "11011"]];
-  if (md >= 405) return [[y - 1, "11011"], [y - 1, "11014"]];
-  return [[y - 1, "11014"], [y - 1, "11012"]];
+  if (md >= 1120)
+    return [
+      [y, "11014"],
+      [y, "11012"],
+    ];
+  if (md >= 820)
+    return [
+      [y, "11012"],
+      [y, "11013"],
+    ];
+  if (md >= 520)
+    return [
+      [y, "11013"],
+      [y - 1, "11011"],
+    ];
+  if (md >= 405)
+    return [
+      [y - 1, "11011"],
+      [y - 1, "11014"],
+    ];
+  return [
+    [y - 1, "11014"],
+    [y - 1, "11012"],
+  ];
 }
 
 interface MultiRow {
@@ -34,7 +88,9 @@ interface MultiRow {
   bfefrmtrm_amount?: string;
 }
 
-async function corpCodes(warnings: string[]): Promise<Map<string, { corp: string; name: string }>> {
+async function corpCodes(
+  warnings: string[],
+): Promise<Map<string, { corp: string; name: string }>> {
   // 1) 이전에 확인해 둔 고유번호 재사용
   const { db } = await import("../db");
   const c = db();
@@ -49,7 +105,8 @@ async function corpCodes(warnings: string[]): Promise<Map<string, { corp: string
       .limit(2000);
     for (const r of data ?? []) {
       const m = r.meta as { corp_code?: string; dart_name?: string };
-      if (m?.corp_code && !map.has(r.series_id)) map.set(r.series_id, { corp: m.corp_code, name: m.dart_name ?? "" });
+      if (m?.corp_code && !map.has(r.series_id))
+        map.set(r.series_id, { corp: m.corp_code, name: m.dart_name ?? "" });
     }
   }
   const missing = () => KR_UNIVERSE.filter((s) => !map.has(s.ticker));
@@ -63,14 +120,30 @@ async function corpCodes(warnings: string[]): Promise<Map<string, { corp: string
   for (const cls of ["Y", "K"]) {
     let total = 1;
     for (let page = 1; page <= total && want.size; page += 6) {
-      const pages = Array.from({ length: 6 }, (_, i) => page + i).filter((p) => p <= total || page === 1);
+      const pages = Array.from({ length: 6 }, (_, i) => page + i).filter(
+        (p) => p <= total || page === 1,
+      );
       const results = await Promise.all(
         pages.map((pg) =>
-          getJson<{ status: string; message: string; total_page?: number; list?: { corp_code: string; corp_name: string; stock_code: string }[] }>(
+          getJson<{
+            status: string;
+            message: string;
+            total_page?: number;
+            list?: {
+              corp_code: string;
+              corp_name: string;
+              stock_code: string;
+            }[];
+          }>(
             `https://opendart.fss.or.kr/api/list.json?${new URLSearchParams({ crtfc_key: env.dart!, bgn_de: bgn, end_de: end, pblntf_ty: "A", corp_cls: cls, page_no: String(pg), page_count: "100" })}`,
             undefined,
             30_000,
-          ).catch((e: Error) => ({ status: "err", message: e.message, total_page: undefined, list: undefined })),
+          ).catch((e: Error) => ({
+            status: "err",
+            message: e.message,
+            total_page: undefined,
+            list: undefined,
+          })),
         ),
       );
       for (const r of results) {
@@ -90,17 +163,28 @@ async function corpCodes(warnings: string[]): Promise<Map<string, { corp: string
 
   // 3) 그래도 없으면 이미 받아 둔 수시공시의 고유번호
   if (c) {
-    const { data: f } = await c.from("filings").select("ticker,company,meta").eq("source", "dart").not("ticker", "is", null).limit(5000);
+    const { data: f } = await c
+      .from("filings")
+      .select("ticker,company,meta")
+      .eq("source", "dart")
+      .not("ticker", "is", null)
+      .limit(5000);
     for (const r of f ?? []) {
       const m = r.meta as { corp_code?: string } | null;
-      if (r.ticker && m?.corp_code && !map.has(r.ticker)) map.set(r.ticker, { corp: m.corp_code, name: r.company });
+      if (r.ticker && m?.corp_code && !map.has(r.ticker))
+        map.set(r.ticker, { corp: m.corp_code, name: r.company });
     }
   }
   return map;
 }
 
-async function downloadCorpCodes(): Promise<Map<string, { corp: string; name: string }>> {
-  const res = await fetch(`https://opendart.fss.or.kr/api/corpCode.xml?crtfc_key=${encodeURIComponent(env.dart!)}`, { signal: AbortSignal.timeout(200_000), cache: "no-store" });
+async function downloadCorpCodes(): Promise<
+  Map<string, { corp: string; name: string }>
+> {
+  const res = await fetch(
+    `https://opendart.fss.or.kr/api/corpCode.xml?crtfc_key=${encodeURIComponent(env.dart!)}`,
+    { signal: AbortSignal.timeout(200_000), cache: "no-store" },
+  );
   if (!res.ok) throw new Error(`corpCode HTTP ${res.status}`);
   const files = unzipSync(new Uint8Array(await res.arrayBuffer()));
   const xml = new TextDecoder("utf-8").decode(Object.values(files)[0]);
@@ -109,7 +193,8 @@ async function downloadCorpCodes(): Promise<Map<string, { corp: string; name: st
     const stock = block.match(/<stock_code>\s*(\d{6})\s*<\/stock_code>/)?.[1];
     if (!stock) continue;
     const corp = block.match(/<corp_code>(\d{8})<\/corp_code>/)?.[1];
-    const name = block.match(/<corp_name>([\s\S]*?)<\/corp_name>/)?.[1]?.trim() ?? "";
+    const name =
+      block.match(/<corp_name>([\s\S]*?)<\/corp_name>/)?.[1]?.trim() ?? "";
     if (corp) map.set(stock, { corp, name });
   }
   return map;
@@ -123,7 +208,10 @@ export const dartFin: Collector = {
     const warnings: string[] = [];
     const codes = await corpCodes(warnings);
     const today = kstDate(0);
-    const universe = KR_UNIVERSE.map((s) => ({ ...s, dart: codes.get(s.ticker) })).filter((s) => {
+    const universe = KR_UNIVERSE.map((s) => ({
+      ...s,
+      dart: codes.get(s.ticker),
+    })).filter((s) => {
       if (!s.dart) warnings.push(`${s.name}(${s.ticker}) DART 미확인`);
       return Boolean(s.dart);
     });
@@ -134,7 +222,12 @@ export const dartFin: Collector = {
       observed_on: today,
       value: 1,
       unit: null,
-      meta: { name: s.name, sector: s.sector, corp_code: s.dart!.corp, dart_name: s.dart!.name },
+      meta: {
+        name: s.name,
+        sector: s.sector,
+        corp_code: s.dart!.corp,
+        dart_name: s.dart!.name,
+      },
     }));
 
     const byCorp = new Map(universe.map((s) => [s.dart!.corp, s.ticker]));
@@ -143,23 +236,44 @@ export const dartFin: Collector = {
       const pending = universe.filter((s) => !done.has(s.ticker));
       // 한 번에 많이 묶으면 DART 응답이 느려져 시간 초과 → 20개씩, 4개 요청 동시에
       const chunks: (typeof pending)[] = [];
-      for (let i = 0; i < pending.length; i += 20) chunks.push(pending.slice(i, i + 20));
+      for (let i = 0; i < pending.length; i += 20)
+        chunks.push(pending.slice(i, i + 20));
       const fetchChunk = async (chunk: typeof pending) => {
-        const p = new URLSearchParams({ crtfc_key: env.dart!, corp_code: chunk.map((s) => s.dart!.corp).join(","), bsns_year: String(year), reprt_code: reprt });
+        const p = new URLSearchParams({
+          crtfc_key: env.dart!,
+          corp_code: chunk.map((s) => s.dart!.corp).join(","),
+          bsns_year: String(year),
+          reprt_code: reprt,
+        });
         try {
-          const data = await getJson<{ status: string; message: string; list?: MultiRow[] }>(`https://opendart.fss.or.kr/api/fnlttMultiAcnt.json?${p}`, undefined, 60_000);
+          const data = await getJson<{
+            status: string;
+            message: string;
+            list?: MultiRow[];
+          }>(
+            `https://opendart.fss.or.kr/api/fnlttMultiAcnt.json?${p}`,
+            undefined,
+            60_000,
+          );
           if (data.status === "013") return;
-          if (data.status !== "000") throw new Error(`${data.status} ${data.message}`);
+          if (data.status !== "000")
+            throw new Error(`${data.status} ${data.message}`);
           // 종목별로 연결(CFS) 우선
           const grouped = new Map<string, MultiRow[]>();
           for (const r of data.list ?? []) {
-            const t = r.stock_code?.trim() || (r.corp_code ? byCorp.get(r.corp_code) : undefined);
+            const t =
+              r.stock_code?.trim() ||
+              (r.corp_code ? byCorp.get(r.corp_code) : undefined);
             if (!t) continue;
             grouped.set(t, [...(grouped.get(t) ?? []), r]);
           }
           for (const [ticker, list] of grouped) {
             const hasCfs = list.some((r) => r.fs_div === "CFS");
-            const use = list.filter((r) => (hasCfs ? r.fs_div === "CFS" : r.fs_div === "OFS") && ACCOUNTS.has(r.account_nm));
+            const use = list.filter(
+              (r) =>
+                (hasCfs ? r.fs_div === "CFS" : r.fs_div === "OFS") &&
+                ACCOUNTS.has(r.account_nm),
+            );
             if (!use.length) continue;
             done.add(ticker);
             for (const r of use) {
@@ -184,13 +298,20 @@ export const dartFin: Collector = {
             }
           }
         } catch (e) {
-          warnings.push(`${year}/${reprt} (${chunk[0].name} 외): ${(e as Error).message}`);
+          warnings.push(
+            `${year}/${reprt} (${chunk[0].name} 외): ${(e as Error).message}`,
+          );
         }
       };
-      for (let i = 0; i < chunks.length; i += 4) await Promise.all(chunks.slice(i, i + 4).map(fetchChunk));
+      for (let i = 0; i < chunks.length; i += 4)
+        await Promise.all(chunks.slice(i, i + 4).map(fetchChunk));
     }
     const { upsertChunks } = await import("../db");
-    const n = await upsertChunks("observations", rows, "source,series_id,observed_on");
+    const n = await upsertChunks(
+      "observations",
+      rows,
+      "source,series_id,observed_on",
+    );
     return { rows: n, warnings: warnings.slice(0, 15) };
   },
 };
@@ -198,10 +319,28 @@ export const dartFin: Collector = {
 /* ═══════════ 국내 시장 지수·수급 (한국은행 ECOS 주식시장 일별) ═══════════ */
 
 const WANT: { id: string; match: (n: string) => boolean; unit: string }[] = [
-  { id: "KOSPI", match: (n) => /(KOSPI|코스피)/i.test(n) && /지수/.test(n) && !/200|선물/.test(n), unit: "pt" },
-  { id: "KOSDAQ", match: (n) => /(KOSDAQ|코스닥)/i.test(n) && /지수/.test(n) && !/150|선물/.test(n), unit: "pt" },
-  { id: "KOSPI_VALUE", match: (n) => /(KOSPI|코스피|유가증권)/i.test(n) && /거래대금/.test(n), unit: "백만원" },
-  { id: "KOSPI_FOREIGN", match: (n) => /외국인/.test(n) && /순매수/.test(n), unit: "억원" },
+  {
+    id: "KOSPI",
+    match: (n) =>
+      /(KOSPI|코스피)/i.test(n) && /지수/.test(n) && !/200|선물/.test(n),
+    unit: "pt",
+  },
+  {
+    id: "KOSDAQ",
+    match: (n) =>
+      /(KOSDAQ|코스닥)/i.test(n) && /지수/.test(n) && !/150|선물/.test(n),
+    unit: "pt",
+  },
+  {
+    id: "KOSPI_VALUE",
+    match: (n) => /(KOSPI|코스피|유가증권)/i.test(n) && /거래대금/.test(n),
+    unit: "백만원",
+  },
+  {
+    id: "KOSPI_FOREIGN",
+    match: (n) => /외국인/.test(n) && /순매수/.test(n),
+    unit: "억원",
+  },
 ];
 
 export const krMarket: Collector = {
@@ -211,35 +350,71 @@ export const krMarket: Collector = {
   async run() {
     const key = encodeURIComponent(env.ecos!);
     const warnings: string[] = [];
-    const items = await getJson<{ StatisticItemList?: { row?: { ITEM_CODE: string; ITEM_NAME: string; CYCLE: string }[] }; RESULT?: { CODE: string; MESSAGE: string } }>(
+    const items = await getJson<{
+      StatisticItemList?: {
+        row?: { ITEM_CODE: string; ITEM_NAME: string; CYCLE: string }[];
+      };
+      RESULT?: { CODE: string; MESSAGE: string };
+    }>(
       `https://ecos.bok.or.kr/api/StatisticItemList/${key}/json/kr/1/200/802Y001`,
     );
     const list = items.StatisticItemList?.row ?? [];
-    if (!list.length) throw new Error(items.RESULT ? `${items.RESULT.CODE} ${items.RESULT.MESSAGE}` : "802Y001 항목 없음");
+    if (!list.length)
+      throw new Error(
+        items.RESULT
+          ? `${items.RESULT.CODE} ${items.RESULT.MESSAGE}`
+          : "802Y001 항목 없음",
+      );
     const rows: ObservationRow[] = [];
     const start = compact(kstDate(-120));
     const end = compact(kstDate(0));
     for (const w of WANT) {
-      const item = list.find((r) => r.CYCLE === "D" && w.match(r.ITEM_NAME)) ?? list.find((r) => w.match(r.ITEM_NAME));
+      const item =
+        list.find((r) => r.CYCLE === "D" && w.match(r.ITEM_NAME)) ??
+        list.find((r) => w.match(r.ITEM_NAME));
       if (!item) {
         warnings.push(`${w.id}: 항목 없음`);
         continue;
       }
       try {
-        const data = await getJson<{ StatisticSearch?: { row?: { TIME: string; DATA_VALUE: string; UNIT_NAME?: string }[] } }>(
+        const data = await getJson<{
+          StatisticSearch?: {
+            row?: { TIME: string; DATA_VALUE: string; UNIT_NAME?: string }[];
+          };
+        }>(
           `https://ecos.bok.or.kr/api/StatisticSearch/${key}/json/kr/1/300/802Y001/D/${start}/${end}/${item.ITEM_CODE}`,
         );
         for (const r of data.StatisticSearch?.row ?? []) {
           const v = toNumber(r.DATA_VALUE);
           if (v === null || r.TIME.length !== 8) continue;
-          rows.push({ source: "ecos", series_id: w.id, observed_on: dashed(r.TIME), value: v, unit: r.UNIT_NAME ?? w.unit, meta: { label: item.ITEM_NAME, item: item.ITEM_CODE } });
+          rows.push({
+            source: "ecos",
+            series_id: w.id,
+            observed_on: dashed(r.TIME),
+            value: v,
+            unit: r.UNIT_NAME ?? w.unit,
+            meta: { label: item.ITEM_NAME, item: item.ITEM_CODE },
+          });
         }
       } catch (e) {
         warnings.push(`${w.id}: ${(e as Error).message}`);
       }
     }
-    if (!rows.length) throw new Error(`국내 지수 데이터 없음 (${warnings.join(" / ")}) 항목: ${list.slice(0, 12).map((r) => r.ITEM_NAME).join(", ")}`);
+    if (!rows.length)
+      throw new Error(
+        `국내 지수 데이터 없음 (${warnings.join(" / ")}) 항목: ${list
+          .slice(0, 12)
+          .map((r) => r.ITEM_NAME)
+          .join(", ")}`,
+      );
     const { upsertChunks } = await import("../db");
-    return { rows: await upsertChunks("observations", rows, "source,series_id,observed_on"), warnings };
+    return {
+      rows: await upsertChunks(
+        "observations",
+        rows,
+        "source,series_id,observed_on",
+      ),
+      warnings,
+    };
   },
 };
