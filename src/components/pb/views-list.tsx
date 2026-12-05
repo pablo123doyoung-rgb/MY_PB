@@ -46,7 +46,7 @@ export function PBTabs() {
   };
   return (
     <div>
-      <div role="tablist" aria-label="투자의견 범위" className="mb-5 flex gap-5 overflow-x-auto border-b border-line">
+      <div role="tablist" aria-label="투자의견 범위" className="mb-5 flex gap-5 overflow-x-auto scrollbar-none border-b border-line">
         {TABS.map(([k, t]) => (
           <button
             key={k}
