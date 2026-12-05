@@ -371,9 +371,12 @@ async function pickChanged(sectors: string[], universe: UniverseStock[], note: i
     c.from("filings").select("ticker,title").gte("filed_at", h(40)).limit(3000),
     c.from("news_picks").select("headline,tickers").gte("picked_at", h(26)).limit(300),
     c.from("news_items").select("title").eq("source", "kr_rss").gte("published_at", h(26)).limit(3000),
-    c.from("stock_verdicts").select("ticker").like("ticker", "SECTOR:%").gte("created_at", h(72)).limit(500),
+    c.from("stock_verdicts").select("ticker,detail,created_at").like("ticker", "SECTOR:%").gte("created_at", h(72)).order("created_at", { ascending: false }).limit(500),
   ]);
   const fresh = new Set((recent ?? []).map((r) => r.ticker.slice(7)));
+  // 크레딧 부족 등으로 Gemini가 대신 쓴 섹터는 Claude로 다시 쓴다
+  const latestModel = new Map<string, string>();
+  for (const r of recent ?? []) if (!latestModel.has(r.ticker.slice(7))) latestModel.set(r.ticker.slice(7), String((r.detail as { model?: string } | null)?.model ?? ""));
   const out = new Map<string, string>();
   for (const sector of sectors) {
     const stocks = universe.filter((u) => u.sector === sector);
@@ -400,6 +403,7 @@ async function pickChanged(sectors: string[], universe: UniverseStock[], note: i
     ).length;
     if (krHits >= 2) reasons.push(`국내기사 ${krHits}`);
     if (!fresh.has(sector)) reasons.push("3일 경과");
+    else if (!latestModel.get(sector)?.startsWith("claude")) reasons.push("대체 모델 작성분 교체");
     if (reasons.length) out.set(sector, reasons.join(", "));
   }
   return out;
