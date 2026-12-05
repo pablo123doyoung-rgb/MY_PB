@@ -5,12 +5,14 @@ import { ecos } from "./ecos";
 import { edgar } from "./edgar";
 import { eia } from "./eia";
 import { fred } from "./fred";
-import { dartFin, krMarket } from "./kr";
+import { dartFin, dartFinAll, krMarket } from "./kr";
+import { krEtf, krList } from "./krlist";
+import { secFin } from "./secfin";
 import { krPrice } from "./krprice";
 import { news } from "./news";
 import type { Collector, JobName } from "./types";
 
-export const COLLECTORS: Collector[] = [fred, eia, ecos, dart, news, dartFin, krMarket, krPrice, edgar];
+export const COLLECTORS: Collector[] = [fred, eia, ecos, dart, news, dartFin, krMarket, krPrice, edgar, krList, krEtf, dartFinAll, secFin];
 
 export interface JobReport {
   job: JobName;
@@ -51,7 +53,9 @@ async function runOne(c: Collector): Promise<JobReport> {
 
 export async function runCollectors(only?: JobName[]): Promise<JobReport[]> {
   if (!db()) throw new Error("Supabase 미설정: SUPABASE_URL / SUPABASE_SECRET_KEY를 확인하세요.");
-  const targets = only?.length ? COLLECTORS.filter((c) => only.includes(c.name)) : COLLECTORS;
+  // 오래 걸리는 전 종목 수집기는 이름을 직접 줄 때만 실행
+  const HEAVY = new Set(["krlist", "kretf", "dartfinall", "secfin"]);
+  const targets = only?.length ? COLLECTORS.filter((c) => only.includes(c.name)) : COLLECTORS.filter((c) => !HEAVY.has(c.name));
   // 서로 다른 기관 서버라 동시에 실행 (전체 시간 = 가장 느린 수집기 시간)
   const reports = await Promise.all(targets.map((c) => runOne(c)));
   await alertIfFailed(reports);

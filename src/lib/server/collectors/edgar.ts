@@ -8,7 +8,7 @@ import { kstDate, type Collector, type FilingRow } from "./types";
  * SEC 전용 GET. Node 기본 fetch는 sec-fetch-* 같은 브라우저용 헤더를 덧붙여
  * SEC 방화벽이 403을 주는 경우가 있어, 헤더를 직접 통제하는 https 모듈을 사용.
  */
-function secGetJson<T>(url: string, ua: string): Promise<T> {
+export function secGetJson<T>(url: string, ua: string): Promise<T> {
   return new Promise((resolve, reject) => {
     const req = request(
       url,

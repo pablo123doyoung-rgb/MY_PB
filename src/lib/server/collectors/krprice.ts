@@ -34,11 +34,11 @@ export function krPriceTickers() {
   return Array.from(new Set([...KR_UNIVERSE.map((s) => s.ticker), ...STOCKS.filter((s) => s.country === "KR").map((s) => s.ticker)]));
 }
 
-async function query(params: Record<string, string>) {
+export async function query(params: Record<string, string>, base = BASE) {
   // Encoding 키(%2B 등)를 넣어도 동작하도록 한 번 풀어서 사용 (URLSearchParams가 다시 인코딩함)
   const key = env.dataGoKr!.includes("%") ? decodeURIComponent(env.dataGoKr!) : env.dataGoKr!;
   const p = new URLSearchParams({ serviceKey: key, resultType: "json", pageNo: "1", ...params });
-  const res = await fetch(`${BASE}?${p}`, { signal: AbortSignal.timeout(50_000), cache: "no-store" });
+  const res = await fetch(`${base}?${p}`, { signal: AbortSignal.timeout(50_000), cache: "no-store" });
   const text = await res.text();
   // 키 문제·차단은 XML이나 HTML로 오므로 본문 앞부분을 오류에 담아 원인을 알 수 있게 함
   if (!res.ok) throw new Error(`HTTP ${res.status} ${text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim().slice(0, 120)}`);

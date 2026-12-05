@@ -200,23 +200,36 @@ async function downloadCorpCodes(): Promise<
   return map;
 }
 
-export const dartFin: Collector = {
-  name: "dartfin",
-  label: "국내 종목 재무 (Open DART)",
-  missing: () => (env.dart ? null : "OPEN_DART_API_KEY 없음"),
-  async run() {
+async function runDartFin(all: boolean) {
     const warnings: string[] = [];
     const codes = await corpCodes(warnings);
     const today = kstDate(0);
-    const universe = KR_UNIVERSE.map((s) => ({
+    const core = KR_UNIVERSE.map((s) => ({
       ...s,
       dart: codes.get(s.ticker),
     })).filter((s) => {
       if (!s.dart) warnings.push(`${s.name}(${s.ticker}) DART 미확인`);
       return Boolean(s.dart);
     });
+    const universe = [...core];
+    if (all) {
+      // 코스피 전 종목 (krlist가 채운 고유번호 사용, 우선주 제외)
+      const { db } = await import("../db");
+      const c = db();
+      const seen = new Set(core.map((s) => s.ticker));
+      for (let from = 0; c && from < 6000; from += 1000) {
+        const { data } = await c.from("observations").select("series_id,meta").eq("source", "kr_listing").gte("observed_on", kstDate(-14)).order("observed_on", { ascending: false }).range(from, from + 999);
+        for (const r of data ?? []) {
+          const m = r.meta as { name: string; sector: string; corp_code?: string; common?: string | null };
+          if (seen.has(r.series_id) || !m.corp_code || m.common) continue;
+          seen.add(r.series_id);
+          universe.push({ ticker: r.series_id, name: m.name, sector: m.sector, dart: { corp: m.corp_code, name: m.name } });
+        }
+        if ((data ?? []).length < 1000) break;
+      }
+    }
 
-    const rows: ObservationRow[] = universe.map((s) => ({
+    const rows: ObservationRow[] = core.map((s) => ({
       source: "kr_universe",
       series_id: s.ticker,
       observed_on: today,
@@ -318,8 +331,22 @@ export const dartFin: Collector = {
       unique,
       "source,series_id,observed_on",
     );
-    return { rows: n, warnings: warnings.slice(0, 15) };
-  },
+    return { rows: n, warnings: [`대상 ${universe.length}종목 · 재무 확인 ${done.size}종목`, ...warnings.slice(0, 15)] };
+}
+
+export const dartFin: Collector = {
+  name: "dartfin",
+  label: "국내 종목 재무 (Open DART, 핵심 종목)",
+  missing: () => (env.dart ? null : "OPEN_DART_API_KEY 없음"),
+  run: () => runDartFin(false),
+};
+
+/** 코스피 전 종목 재무 — 오래 걸려 GitHub Actions에서만 실행 */
+export const dartFinAll: Collector = {
+  name: "dartfinall",
+  label: "국내 종목 재무 (Open DART, 코스피 전체)",
+  missing: () => (env.dart ? null : "OPEN_DART_API_KEY 없음"),
+  run: () => runDartFin(true),
 };
 
 /* ═══════════ 국내 시장 지수·수급 (한국은행 ECOS 주식시장 일별) ═══════════ */
