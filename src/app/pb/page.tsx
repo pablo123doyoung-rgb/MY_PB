@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { PageHeader } from "@/components/common/primitives";
 import { PBTabs } from "@/components/pb/views-list";
 
-export const metadata: Metadata = { title: "투자의견 — MY PB", description: "코스피 전 종목·나스닥100·ETF의 오늘 아침 투자의견(비중확대·중립·비중축소)과 근거" };
+export const metadata: Metadata = { title: "투자의견", description: "코스피 전 종목·나스닥100·ETF의 오늘 아침 투자의견(비중확대·중립·비중축소)과 근거" };
 
 export default function PBPage() {
   return (

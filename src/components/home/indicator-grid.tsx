@@ -4,21 +4,27 @@ import Link from "next/link";
 import type { Indicator } from "@/lib/types";
 import { marketService } from "@/lib/services";
 import { useAsync } from "@/hooks/use-async";
-import { changeTone, cn, fmtAsOf, fmtNum } from "@/lib/utils";
+import { changeTone, cn, fmtAsOf, fmtNum, lagDays, newestOf, STALE_LAG_DAYS } from "@/lib/utils";
 import { Change, ErrorState, MetaLine, Sparkline } from "@/components/common/primitives";
 import { Skeleton } from "@/components/ui/skeleton";
 
 const SESSION_LABEL = { open: "장중", closed: "마감", "24h": "24h" } as const;
 
-export function IndicatorTile({ it, className }: { it: Indicator; className?: string }) {
+export function IndicatorTile({ it, className, lag = 0 }: { it: Indicator; className?: string; lag?: number }) {
   const tone = changeTone(it.changePct);
+  // 다른 지표보다 기준일이 많이 늦은 것(주간 발표 등)은 '마감' 대신 '지연'으로, 기준일을 항상 보이게
+  const stale = lag > STALE_LAG_DAYS;
   return (
     <div className={cn("flex flex-col gap-1 bg-surface px-2.5 py-2.5 sm:gap-1.5 sm:px-3.5 sm:py-3", className)}>
       <div className="flex items-center justify-between gap-2">
         <p className="truncate text-[11.5px] font-medium text-fg-muted sm:text-[12.5px]" title={it.nameEn}>
           {it.name}
         </p>
-        {it.session && it.session !== "24h" && (
+        {stale ? (
+          <span className="shrink-0 rounded-sm bg-warn/15 px-1 text-[10px] font-medium text-warn" title="다른 지표보다 발표가 늦은 지표입니다">
+            지연
+          </span>
+        ) : it.session && it.session !== "24h" && (
           <span className={cn("shrink-0 text-[10px]", it.session === "open" ? "text-ok" : "text-fg-subtle")}>
             {it.session === "open" && <span className="mr-1 inline-block size-1.5 rounded-full bg-ok align-middle" />}
             {SESSION_LABEL[it.session]}
@@ -36,7 +42,7 @@ export function IndicatorTile({ it, className }: { it: Indicator; className?: st
         </div>
         <Sparkline data={it.spark} tone={tone} width={64} height={26} className="hidden shrink-0 min-[480px]:block" />
       </div>
-      <p className="num hidden text-[10px] text-fg-subtle sm:block">
+      <p className={cn("num text-[10px]", stale ? "block text-warn" : "hidden text-fg-subtle sm:block")}>
         <time dateTime={it.updatedAt}>{fmtAsOf(it.updatedAt, true)}</time> 기준
       </p>
     </div>
@@ -45,9 +51,16 @@ export function IndicatorTile({ it, className }: { it: Indicator; className?: st
 
 /** 홈에는 핵심 8개만 (전체는 마켓 화면) */
 const HOME_IDS = ["kospi", "kosdaq", "usdkrw", "us10y", "us2y", "kr3y", "wti", "usdjpy"];
-function pickHome<T extends { id: string }>(list: T[]) {
+/** 홈 대체 후보 — 홈 지표가 지연되면 이 순서로 채움 */
+const HOME_SPARE = ["us10yreal", "kr10y", "us2s10s", "brent"];
+function pickHome<T extends { id: string; updatedAt: string }>(list: T[]) {
+  const newest = newestOf(list);
+  const fresh = (x: T) => lagDays(x.updatedAt, newest) <= STALE_LAG_DAYS;
   const picked = HOME_IDS.map((id) => list.find((x) => x.id === id)).filter((x): x is T => Boolean(x));
-  return picked.length >= 4 ? picked : list.slice(0, 8);
+  if (picked.length < 4) return list.slice(0, 8);
+  // 아침 첫 화면에는 오래된 숫자를 두지 않는다: 지연된 지표는 최신 대체 지표로 바꿈
+  const spares = HOME_SPARE.map((id) => list.find((x) => x.id === id)).filter((x): x is T => Boolean(x) && fresh(x as T) && !picked.includes(x as T));
+  return picked.map((x) => (fresh(x) ? x : (spares.shift() ?? x)));
 }
 
 export function IndicatorGrid({ all = false }: { all?: boolean }) {
@@ -71,7 +84,7 @@ export function IndicatorGrid({ all = false }: { all?: boolean }) {
                 ))
               : (all ? data.data : pickHome(data.data)).map((it) => (
                   <Link key={it.id} href="/market/" className="group contents">
-                    <IndicatorTile it={it} className="transition-colors group-hover:bg-surface-2" />
+                    <IndicatorTile it={it} lag={lagDays(it.updatedAt, newestOf(data.data))} className="transition-colors group-hover:bg-surface-2" />
                   </Link>
                 ))}
           </div>

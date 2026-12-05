@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Menu, Search } from "lucide-react";
 import { marketService } from "@/lib/services";
 import { useAsync } from "@/hooks/use-async";
-import { changeTone, cn, fmtNum, fmtPct } from "@/lib/utils";
+import { changeTone, cn, fmtNum, fmtPct, lagDays, newestOf, STALE_LAG_DAYS } from "@/lib/utils";
 import { Sheet, SheetContent, SheetTrigger } from "@/components/ui/sheet";
 import { GlobalSearch } from "./global-search";
 import { Logo } from "./logo";
@@ -26,7 +26,7 @@ function MarketStrip() {
             <span className="text-navy-muted">지표를 불러오지 못했습니다</span>
           ) : loading || !data
             ? Array.from({ length: 8 }).map((_, i) => <span key={i} className="h-3 w-24 shrink-0 rounded-sm bg-white/10" />)
-            : data.data.map((it) => {
+            : data.data.filter((it) => lagDays(it.updatedAt, newestOf(data.data)) <= STALE_LAG_DAYS).map((it) => {
                 const tone = changeTone(it.changePct);
                 return (
                   <Link key={it.id} href="/market/" className="flex shrink-0 items-baseline gap-1.5 hover:opacity-80">

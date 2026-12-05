@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { PageHeader } from "@/components/common/primitives";
 import { NewsView } from "@/components/news/news-view";
 
-export const metadata: Metadata = { title: "뉴스 — MY PB", description: "PB가 고른 주요 뉴스와 코멘트, 실시간 증권 헤드라인" };
+export const metadata: Metadata = { title: "뉴스", description: "PB가 고른 주요 뉴스와 코멘트, 실시간 증권 헤드라인" };
 
 export default function NewsPage() {
   return (

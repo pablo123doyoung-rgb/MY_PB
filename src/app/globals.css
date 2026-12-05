@@ -208,3 +208,15 @@
 .recharts-tooltip-cursor {
   stroke: var(--line-strong);
 }
+
+/* 팟캐스트 재생 위치 슬라이더 — 막대는 아래 div가 그리고, 여기서는 손잡이만 */
+.podcast-range::-webkit-slider-runnable-track { background: transparent; height: 1rem; }
+.podcast-range::-moz-range-track { background: transparent; height: 1rem; }
+.podcast-range::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none;
+  width: 14px; height: 14px; margin-top: 1px; border-radius: 9999px;
+  background: #fff; box-shadow: 0 0 0 4px rgb(255 255 255 / 0.15);
+}
+.podcast-range::-moz-range-thumb { width: 14px; height: 14px; border: 0; border-radius: 9999px; background: #fff; }
+.podcast-range:focus-visible { outline: none; }
+.podcast-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px rgb(255 255 255 / 0.45); }

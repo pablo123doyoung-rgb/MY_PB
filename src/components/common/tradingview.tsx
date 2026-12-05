@@ -67,7 +67,7 @@ export function LiveTape() {
     <section aria-label="실시간 해외 시세" className="overflow-hidden rounded-lg border border-line bg-surface">
       <div className="flex items-center justify-between border-b border-line px-3.5 py-1.5">
         <p className="text-xs font-semibold text-fg">실시간 해외 시세</p>
-        <p className="text-2xs text-fg-subtle">국내 지수·종목은 제공 조건상 표시되지 않습니다</p>
+        <p className="text-2xs text-fg-subtle">미국 지수·선물·환율·원자재 · 국내 지수는 위 전일 종가</p>
       </div>
       <TradingViewWidget kind="ticker-tape" height={46} config={{ symbols: LIVE_TAPE, showSymbolLogo: false, displayMode: "adaptive" }} />
     </section>

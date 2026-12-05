@@ -28,6 +28,8 @@ const DESCRIPTION = "매일 아침 5분, 간밤의 시장과 오늘의 주도 �
 export const metadata: Metadata = {
   ...(SITE_URL ? { metadataBase: new URL(SITE_URL) } : {}),
   title: { default: "MY PB — 누구나 무료로 쓰는 나만의 PB", template: "%s · MY PB" },
+  icons: { apple: "/apple-touch-icon.png" },
+  appleWebApp: { capable: true, title: "MY PB", statusBarStyle: "default" },
   description: DESCRIPTION,
   openGraph: {
     type: "website",

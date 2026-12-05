@@ -177,3 +177,12 @@ export function walkSeries(seed: number, n: number, end: number, vol = 0.012, dr
   const k = end / raw[n - 1];
   return raw.map((x) => x * k);
 }
+
+/** 지표 목록에서 가장 최근 기준일보다 며칠 뒤처졌는지 — 주간 발표·지연 지표를 표시하는 데 씀 */
+export function lagDays(updatedAt: string, newest: number) {
+  const t = Date.parse(updatedAt);
+  return Number.isFinite(t) && Number.isFinite(newest) ? Math.round((newest - t) / 86_400_000) : 0;
+}
+export const newestOf = (list: { updatedAt: string }[]) => Math.max(...list.map((x) => Date.parse(x.updatedAt)).filter(Number.isFinite));
+/** 이 일수보다 뒤처지면 '지연'으로 표시 (주말 포함 여유) */
+export const STALE_LAG_DAYS = 4;

@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { PageHeader } from "@/components/common/primitives";
 import { PBMapView } from "@/components/map/pb-map";
 
-export const metadata: Metadata = { title: "섹터 맵 — MY PB", description: "섹터·종목별 오늘의 투자의견을 한눈에 보는 지도" };
+export const metadata: Metadata = { title: "섹터 맵", description: "섹터·종목별 오늘의 투자의견을 한눈에 보는 지도" };
 
 export default function MapPage() {
   return (

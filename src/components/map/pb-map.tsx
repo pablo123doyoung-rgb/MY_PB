@@ -207,8 +207,10 @@ function KrMap() {
               const s = r.data;
               const p = px?.prices[s.ticker];
               const bg = colorBy === "pct" ? pctColor(p?.pct) : colorBy === "position" ? POS_COLOR[s.position][s.confidence] : yoyColor(s.opYoY);
-              const fs = Math.max(10, Math.min(24, Math.sqrt(r.w * r.h) / 6.5));
-              const showName = r.w > 46 && r.h > 24;
+              // 휴대폰처럼 칸이 작을 때도 이름이 비지 않게 — 작은 글씨로라도 보여 줌
+              const narrow = W < 640;
+              const fs = Math.max(narrow ? 9 : 10, Math.min(24, Math.sqrt(r.w * r.h) / 6.5));
+              const showName = narrow ? r.w > 28 && r.h > 16 : r.w > 46 && r.h > 24;
               const showSub = r.w > 56 && r.h > fs * 2.6;
               const changed = s.previous && s.previous !== s.position;
               return (
@@ -227,7 +229,7 @@ function KrMap() {
                   style={{ left: r.x, top: r.y, width: r.w, height: r.h, background: bg }}
                 >
                   {showName && (
-                    <span className="max-w-full truncate px-0.5 font-bold" style={{ fontSize: fs }}>
+                    <span className={cn("max-w-full px-0.5 font-bold", narrow && r.w < 60 ? "line-clamp-2 break-all leading-[1.1]" : "truncate")} style={{ fontSize: fs }}>
                       {s.name}
                     </span>
                   )}

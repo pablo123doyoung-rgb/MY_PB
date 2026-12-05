@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { TodayLabel } from "@/components/home/today-label";
+import { Greeting } from "@/components/home/greeting";
 import { IndicatorGrid } from "@/components/home/indicator-grid";
 import { LiveTape } from "@/components/common/tradingview";
 import { NewsList } from "@/components/common/news-list";
@@ -29,7 +30,7 @@ export default function HomePage() {
     <div className="space-y-8 md:space-y-10">
       <div>
         <TodayLabel />
-        <h1 className="mt-0.5 text-[22px] font-bold tracking-[-0.02em] text-fg md:text-2xl">좋은 아침입니다. 오늘 시장을 5분 안에 정리해 드릴게요.</h1>
+        <Greeting />
       </div>
 
       <NoteHero />
