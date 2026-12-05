@@ -108,12 +108,18 @@ async function ttsModels(key: string): Promise<string[]> {
 }
 
 async function synthesize(lines: PodcastLine[], key: string) {
-  // 너무 길면 끊어서 합성 후 이어 붙임 (한 번에 약 1,500자)
+  // 한 번에 합성할 수 있는 길이에 한계가 있어 나눠 합성하되, 구간마다 목소리가 달라지지 않게:
+  // ① 구간 수를 최소로 하고 크기를 고르게 ② 모든 구간에 똑같은 '평상시 톤' 지시(도입·마무리 특수 톤 지시 제거)
+  // ③ 고정 seed·temperature ④ 구간별 음량을 같은 수준으로 맞추고 사이에 짧은 쉼
+  const MAX = 1700;
+  const total = lines.reduce((a, l) => a + l.text.length, 0);
+  const n = Math.max(1, Math.ceil(total / MAX));
+  const target = total / n;
   const chunks: PodcastLine[][] = [];
   let cur: PodcastLine[] = [];
   let len = 0;
   for (const l of lines) {
-    if (len + l.text.length > 1500 && cur.length) {
+    if (cur.length && chunks.length < n - 1 && len + l.text.length / 2 > target) {
       chunks.push(cur);
       cur = [];
       len = 0;
@@ -123,14 +129,19 @@ async function synthesize(lines: PodcastLine[], key: string) {
   }
   if (cur.length) chunks.push(cur);
 
-  const direction = `다음은 한국어 아침 경제 팟캐스트 대화입니다. Alpha와 Beta는 증권사의 30대 PB(Alpha는 남성, Beta는 여성)로, 아침에 고객에게 시황을 짚어 드리는 중입니다. 정중하고 신뢰감 있지만 밝고 생동감 있게, 살짝 빠른 템포로, 서로의 말을 받아치듯 대화해 주세요. 첫 문장은 듣는 사람의 귀를 확 끄는 톤으로, 위트 있는 대목은 살짝 웃음기를 담아, 마지막 인사는 따뜻하게 읽습니다. 뉴스 낭독처럼 딱딱하게 읽지 않습니다. 숫자와 단위는 한국어로 자연스럽게 읽습니다. 서비스 이름 "마이 피비"는 그대로 "마이 피비"라고 읽습니다.\n\n`;
+  const direction = (i: number) =>
+    `다음은 한국어 아침 경제 팟캐스트 대화의 ${chunks.length > 1 ? `${i + 1}/${chunks.length} 구간입니다(앞뒤 구간과 이어 붙여 하나의 방송이 되므로, 목소리·톤·속도·음량을 처음부터 끝까지 똑같이 유지합니다)` : "전체입니다"}. ` +
+    `Alpha는 30대 남성 증권사 PB로 중저음의 차분하고 믿음직한 목소리, Beta는 30대 여성 증권사 PB로 맑고 또렷한 목소리입니다. ` +
+    `두 사람 모두 고객에게 시황을 설명하듯 편안한 대화체로, 보통보다 아주 조금 빠른 일정한 속도와 일정한 음량으로 말합니다. 과장된 감탄, 라디오 DJ 같은 들뜬 톤, 뉴스 앵커식 낭독은 하지 않습니다. ` +
+    `위트 있는 대목에서도 톤은 그대로 두고 살짝 미소 띤 정도만 냅니다. 숫자와 단위는 한국어로 자연스럽게 읽고, 서비스 이름 "마이 피비"는 그대로 "마이 피비"라고 읽습니다.\n\n`;
   const models = await ttsModels(key);
   let used = "";
+  let tuned = true; // seed·temperature를 받지 않는 모델이면 빼고 재시도
   const pcm: Buffer[] = [];
-  for (const chunk of chunks) {
+  for (const [ci, chunk] of chunks.entries()) {
     // 'MY PB'는 "마이 피비"로 읽도록 발음대로 바꿔 넣음 (대본 표기는 그대로)
     const say = (t: string) => t.replace(/MY\s*PB/gi, "마이 피비").replace(/마이피비/g, "마이 피비");
-    const text = direction + chunk.map((l) => `${HOSTS[l.speaker].en}: ${say(l.text)}`).join("\n");
+    const text = direction(ci) + chunk.map((l) => `${HOSTS[l.speaker].en}: ${say(l.text)}`).join("\n");
     let ok = false;
     let lastErr = "";
     for (const model of used ? [used, ...models.filter((m) => m !== used)] : models) {
@@ -142,6 +153,7 @@ async function synthesize(lines: PodcastLine[], key: string) {
             contents: [{ parts: [{ text }] }],
             generationConfig: {
               responseModalities: ["AUDIO"],
+              ...(tuned ? { temperature: 0.6, seed: 20261205 } : {}),
               speechConfig: {
                 multiSpeakerVoiceConfig: {
                   speakerVoiceConfigs: Object.values(HOSTS).map((h) => ({ speaker: h.en, voiceConfig: { prebuiltVoiceConfig: { voiceName: h.voice } } })),
@@ -153,6 +165,11 @@ async function synthesize(lines: PodcastLine[], key: string) {
         });
         if (!res.ok) {
           lastErr = `${model}: HTTP ${res.status} ${(await res.text()).slice(0, 160)}`;
+          if (res.status === 400 && tuned && /seed|temperature/i.test(lastErr)) {
+            tuned = false;
+            attempt--;
+            continue;
+          }
           if (res.status === 429 || res.status === 503) await new Promise((r) => setTimeout(r, 20_000));
           else break;
           continue;
@@ -171,7 +188,29 @@ async function synthesize(lines: PodcastLine[], key: string) {
     }
     if (!ok) throw new Error(`음성 합성 실패 — ${lastErr}`);
   }
-  return { pcm: Buffer.concat(pcm), model: used };
+  // 구간별 음량을 같은 수준(RMS)으로 맞추고, 구간 사이에 0.25초 쉼
+  const gap = Buffer.alloc(24000 * 2 * 0.25);
+  const leveled = pcm.map(levelPcm);
+  return { pcm: Buffer.concat(leveled.flatMap((b, i) => (i ? [gap, b] : [b]))), model: used };
+}
+
+/** s16le PCM의 음량(RMS)을 목표치로 맞춤 — 구간마다 크기가 달라 들리는 것을 방지 */
+function levelPcm(buf: Buffer) {
+  const n = Math.floor(buf.length / 2);
+  if (!n) return buf;
+  let sum = 0;
+  let peak = 0;
+  for (let i = 0; i < n; i++) {
+    const v = buf.readInt16LE(i * 2);
+    sum += v * v;
+    peak = Math.max(peak, Math.abs(v));
+  }
+  const rms = Math.sqrt(sum / n);
+  if (rms < 1) return buf;
+  const gain = Math.min(3000 / rms, 30000 / Math.max(peak, 1)); // 목표 RMS≈-21dBFS, 피크 클리핑 방지
+  const out = Buffer.alloc(n * 2);
+  for (let i = 0; i < n; i++) out.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(buf.readInt16LE(i * 2) * gain))), i * 2);
+  return out;
 }
 
 function toMp3(pcm: Buffer) {
