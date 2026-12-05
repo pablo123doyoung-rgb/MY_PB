@@ -508,7 +508,7 @@ export function PBDetail({ ticker }: { ticker: string }) {
             <p className="text-[13px] text-fg-muted">최근 수집된 공시가 없습니다.</p>
           )}
         </Panel>
-        <Panel title="포지션 이력" en="History">
+        <Panel title="의견 이력" en="History">
           <ul className="divide-y divide-line">
             {data.history.map((h, i) => (
               <li key={i} className="flex items-start gap-3 py-2">
@@ -521,7 +521,7 @@ export function PBDetail({ ticker }: { ticker: string }) {
         </Panel>
       </div>
       <p className="text-2xs leading-relaxed text-fg-subtle">
-        PB 포지션은 공개 데이터(공시·실적·뉴스·매크로)를 바탕으로 AI가 매일 작성한 참고 의견입니다. 개인의 투자 성향·자금 상황을 고려한 권유가 아니며 수익을 보장하지 않습니다.
+        투자의견은 공개 데이터(공시·실적·뉴스·매크로)를 바탕으로 AI가 매일 작성한 참고 의견입니다. 개인의 투자 성향·자금 상황을 고려한 권유가 아니며 수익을 보장하지 않습니다.
       </p>
     </div>
   );
