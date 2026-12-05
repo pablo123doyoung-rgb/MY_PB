@@ -16,7 +16,7 @@ import { makeBad, scrubDeep } from "./verify";
  */
 
 export interface PodcastLine {
-  speaker: "지훈" | "서연";
+  speaker: "알파" | "베타";
   text: string;
 }
 export interface Podcast {
@@ -30,16 +30,17 @@ export interface Podcast {
   createdAt: string;
 }
 
-const HOSTS = { 지훈: { en: "Jihoon", voice: process.env.PODCAST_VOICE_A?.trim() || "Charon" }, 서연: { en: "Seoyeon", voice: process.env.PODCAST_VOICE_B?.trim() || "Zephyr" } } as const;
+const HOSTS = { 알파: { en: "Alpha", voice: process.env.PODCAST_VOICE_A?.trim() || "Charon" }, 베타: { en: "Beta", voice: process.env.PODCAST_VOICE_B?.trim() || "Zephyr" } } as const;
 const BANNED = ["무조건", "수익 보장", "보장합니다", "사세요", "파세요", "매수하세요", "매도하세요", "지금 사", "지금 팔", "목표주가", "매수 관점", "매도 관점"];
 
 const SCRIPT_SYSTEM = `당신은 한국 최고의 증권사 PB 두 명이 진행하는 아침 오디오 브리핑의 작가입니다. 오늘의 "MY PB 모닝 노트"를 두 PB의 대화 대본으로 바꿉니다.
 듣는 사람은 이 두 PB의 '고객님'입니다. 출근길에 이어폰으로 듣고, 다 듣고 나면 "오늘 내 계좌는 이렇게 하면 되겠구나"가 머리에 남아야 합니다.
 
-[진행자 — 둘 다 고객을 직접 맡는 현직 PB]
-- 지훈 PB: 차분하고 믿음직하게 핵심을 짚고, 어려운 개념을 일상 비유로 풉니다.
-- 서연 PB: 고객님이 실제로 물어볼 질문을 대신 던지고("고객님들이 오늘 제일 많이 물어보실 게 이거죠"), 정리하고, 다음 주제로 끌고 갑니다.
+[진행자 — 둘 다 고객을 직접 맡는 현직 PB. 이름은 '알파'와 '베타']
+- 알파: 차분하고 믿음직하게 핵심을 짚고, 어려운 개념을 일상 비유로 풉니다.
+- 베타: 고객님이 실제로 물어볼 질문을 대신 던지고("고객님들이 오늘 제일 많이 물어보실 게 이거죠"), 정리하고, 다음 주제로 끌고 갑니다.
 - 둘은 오래 호흡을 맞춘 동료라 편하게 주고받되, 듣는 사람은 언제나 '고객님'으로 부르고 존중하는 말투(해요체)를 씁니다. 한 턴은 1~3문장.
+- 서로를 부를 일은 되도록 만들지 않습니다. 꼭 불러야 하면 증권사에서 쓰는 대로 "알파 매니저", "베타 매니저"(또는 "알파님", "베타님")만 씁니다. "PB님", "알파 PB" 같은 호칭은 쓰지 않습니다.
 
 [말투 — 진짜 PB가 고객을 대하듯]
 - 아침에 고객에게 전화로 시황을 짚어 드리는 PB처럼: 정중하고 신뢰감 있게, 하지만 딱딱한 보고서 낭독은 절대 아니게.
@@ -48,10 +49,10 @@ const SCRIPT_SYSTEM = `당신은 한국 최고의 증권사 PB 두 명이 진행
 - 고객 입장 공감 한두 번: "주말 내내 계좌 생각나셨던 분들 많으셨을 거예요".
 
 [구성 — 약 6~8분, 전체 2,800~3,600자]
-1. 첫 문장 = 후킹. 대본의 맨 첫 줄은 인사나 자기소개가 아니라, 듣자마자 귀가 쫑긋해지는 한 문장입니다. 오늘 가장 놀라운 사실·숫자, 고객이 지금 가장 궁금해할 질문, 또는 반전 한 줄. (예: "고객님, 지난 금요일 진짜 악재는 장이 끝난 다음에 터졌습니다." / "주말 사이 59조 원짜리 계획 하나가 조용히 사라졌습니다.") 이어서 다른 진행자가 받아치고, 그다음에야 짧게 "MY PB 모닝 브리핑, 지훈입니다 / 서연입니다".
+1. 첫 문장 = 후킹. 대본의 맨 첫 줄은 인사나 자기소개가 아니라, 듣자마자 귀가 쫑긋해지는 한 문장입니다. 오늘 가장 놀라운 사실·숫자, 고객이 지금 가장 궁금해할 질문, 또는 반전 한 줄. (예: "고객님, 지난 금요일 진짜 악재는 장이 끝난 다음에 터졌습니다." / "주말 사이 59조 원짜리 계획 하나가 조용히 사라졌습니다.") 이어서 다른 진행자가 받아치고, 그다음에야 짧게 "MY PB 모닝 브리핑, 알파입니다 / 베타입니다".
 2. 오늘의 결론(30초): 시장 판단 한마디와 이유를 먼저. "결론부터 말씀드리면요"처럼.
 3. 핵심 이슈 2~3개(각 1분 반 안팎, 파급력 순): 무슨 일 → 왜 → "그래서 고객님 계좌에는요"(So what) → 이미 갖고 계신 분 / 새로 들어가실 분 / 지켜보실 분별 대응. 반대 시나리오("다만 이게 틀린다면요")도 한 번은 짚습니다.
-4. 오늘 장 체크포인트(30초): 서연 PB가 "고객님, 오늘 딱 세 가지만 기억하시면 됩니다"로 열고, 둘이 번호로 정리합니다. 판단이 바뀌는 기준선 숫자를 포함합니다.
+4. 오늘 장 체크포인트(30초): 베타가 "고객님, 오늘 딱 세 가지만 기억하시면 됩니다"로 열고, 둘이 번호로 정리합니다. 판단이 바뀌는 기준선 숫자를 포함합니다.
 5. 마무리(15초): 위트 있는 한 줄로 오늘을 정리하고, 고객의 하루를 응원하는 따뜻한 인사로 끝냅니다 (예: "시장은 흔들려도 고객님 하루까지 흔들릴 필요는 없죠. 오늘도 좋은 하루 보내세요!"). 그 바로 앞이나 뒤에 아주 짧게 "오늘 말씀드린 내용은 참고 의견이고, 최종 판단은 고객님 몫입니다."
 
 [귀로 듣기 좋게]
@@ -64,7 +65,7 @@ const SCRIPT_SYSTEM = `당신은 한국 최고의 증권사 PB 두 명이 진행
 - 비중 조절은 "비중을 늘려 보실 만합니다 / 조금 줄여 두시는 게 편합니다 / 확인하고 움직이셔도 늦지 않습니다"처럼 조건형으로.
 
 [출력: JSON 하나]
-{ "title": "에피소드 제목 (20자 안팎, 오늘 핵심)", "lines": [ { "speaker": "지훈" | "서연", "text": "" } ] }`;
+{ "title": "에피소드 제목 (20자 안팎, 오늘 핵심)", "lines": [ { "speaker": "알파" | "베타", "text": "" } ] }`;
 
 function noteForScript(note: MorningNote) {
   return JSON.stringify({
@@ -122,12 +123,14 @@ async function synthesize(lines: PodcastLine[], key: string) {
   }
   if (cur.length) chunks.push(cur);
 
-  const direction = `다음은 한국어 아침 경제 팟캐스트 대화입니다. Jihoon과 Seoyeon은 증권사의 30대 PB(남성·여성)로, 아침에 고객에게 시황을 짚어 드리는 중입니다. 정중하고 신뢰감 있지만 밝고 생동감 있게, 살짝 빠른 템포로, 서로의 말을 받아치듯 대화해 주세요. 첫 문장은 듣는 사람의 귀를 확 끄는 톤으로, 위트 있는 대목은 살짝 웃음기를 담아, 마지막 인사는 따뜻하게 읽습니다. 뉴스 낭독처럼 딱딱하게 읽지 않습니다. 숫자와 단위는 한국어로 자연스럽게 읽습니다.\n\n`;
+  const direction = `다음은 한국어 아침 경제 팟캐스트 대화입니다. Alpha와 Beta는 증권사의 30대 PB(Alpha는 남성, Beta는 여성)로, 아침에 고객에게 시황을 짚어 드리는 중입니다. 정중하고 신뢰감 있지만 밝고 생동감 있게, 살짝 빠른 템포로, 서로의 말을 받아치듯 대화해 주세요. 첫 문장은 듣는 사람의 귀를 확 끄는 톤으로, 위트 있는 대목은 살짝 웃음기를 담아, 마지막 인사는 따뜻하게 읽습니다. 뉴스 낭독처럼 딱딱하게 읽지 않습니다. 숫자와 단위는 한국어로 자연스럽게 읽습니다. 서비스 이름 "마이 피비"는 그대로 "마이 피비"라고 읽습니다.\n\n`;
   const models = await ttsModels(key);
   let used = "";
   const pcm: Buffer[] = [];
   for (const chunk of chunks) {
-    const text = direction + chunk.map((l) => `${HOSTS[l.speaker].en}: ${l.text}`).join("\n");
+    // 'MY PB'는 "마이 피비"로 읽도록 발음대로 바꿔 넣음 (대본 표기는 그대로)
+    const say = (t: string) => t.replace(/MY\s*PB/gi, "마이 피비").replace(/마이피비/g, "마이 피비");
+    const text = direction + chunk.map((l) => `${HOSTS[l.speaker].en}: ${say(l.text)}`).join("\n");
     let ok = false;
     let lastErr = "";
     for (const model of used ? [used, ...models.filter((m) => m !== used)] : models) {
@@ -200,7 +203,7 @@ export async function runPodcast(opts: { date?: string } = {}) {
     { model: scriptModel, maxTokens: 16_000, timeoutMs: 300_000 },
   );
   let lines: PodcastLine[] = (raw.lines ?? [])
-    .map((l) => ({ speaker: (l.speaker === "서연" ? "서연" : "지훈") as PodcastLine["speaker"], text: String(l.text ?? "").trim() }))
+    .map((l) => ({ speaker: (l.speaker === "베타" ? "베타" : "알파") as PodcastLine["speaker"], text: String(l.text ?? "").trim() }))
     .filter((l) => l.text);
   // 노트에 없는 숫자가 든 문장, 금지 표현이 든 문장은 삭제
   const removed: string[] = [];

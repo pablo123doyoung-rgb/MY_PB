@@ -9,7 +9,7 @@ export interface PodcastData {
   title: string;
   url: string;
   durationSec: number;
-  lines: { speaker: "지훈" | "서연"; text: string }[];
+  lines: { speaker: string; text: string }[];
 }
 
 const SPEEDS = [1, 1.25, 1.5, 1.75];
@@ -77,7 +77,7 @@ export function PodcastPlayer({ p, compact = false }: { p: PodcastData; compact?
           {playing ? <Pause className="size-5 fill-current sm:size-6" /> : <Play className="ml-0.5 size-5 fill-current sm:size-6" />}
         </button>
         <div className="min-w-0 flex-1">
-          <p className="text-[12px] font-semibold text-navy-muted">오늘의 모닝 브리핑 듣기 · 지훈 PB·서연 PB</p>
+          <p className="text-[12px] font-semibold text-navy-muted">오늘의 모닝 브리핑 듣기 · 알파 매니저·베타 매니저</p>
           <p className="truncate text-[15.5px] font-bold sm:text-[17px]">{p.title}</p>
           <div
             className="group mt-2 h-1.5 cursor-pointer rounded-full bg-white/15"
@@ -121,7 +121,7 @@ export function PodcastPlayer({ p, compact = false }: { p: PodcastData; compact?
         <ol className="mt-4 max-h-[420px] space-y-2.5 overflow-y-auto rounded-lg bg-white/5 p-3.5 text-[13.5px] leading-relaxed">
           {p.lines.map((l, i) => (
             <li key={i} className="flex gap-2.5">
-              <span className={cn("w-9 shrink-0 font-bold", l.speaker === "지훈" ? "text-[#9cc4ff]" : "text-[#ffb3c0]")}>{l.speaker}</span>
+              <span className={cn("w-9 shrink-0 font-bold", l.speaker === "알파" || l.speaker === "지훈" ? "text-[#9cc4ff]" : "text-[#ffb3c0]")}>{l.speaker}</span>
               <span className="text-navy-fg/90">{l.text}</span>
             </li>
           ))}
