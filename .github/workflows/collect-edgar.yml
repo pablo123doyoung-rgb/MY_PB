@@ -4,6 +4,7 @@ name: Collect SEC EDGAR
 on:
   schedule:
     - cron: "15 20 * * *" # 매일 UTC 20:15 = 한국 05:15
+    - cron: "40 9 * * *" # 한국 18:40 — SEC가 막는 날이 많아 하루 두 번 시도
   workflow_dispatch: {} # Actions 탭에서 수동 실행
 
 jobs:
@@ -17,6 +18,11 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npx tsx scripts/collect.ts secfin || true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SEC_CONTACT_EMAIL: ${{ secrets.SEC_CONTACT_EMAIL }}
       - run: npx tsx scripts/collect.ts edgar
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

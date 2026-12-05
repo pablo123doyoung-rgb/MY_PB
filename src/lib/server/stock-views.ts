@@ -101,8 +101,10 @@ async function loadItems(): Promise<Item[]> {
   const etf = await pageAll<{ series_id: string; meta: Raw; observed_on: string }>((a, b) =>
     c.from("observations").select("series_id,meta,observed_on").eq("source", "kr_etf").gte("observed_on", since).order("observed_on", { ascending: false }).range(a, b),
   );
+  // 미국 분기 실적은 분기마다 바뀌므로 한 번 받아 두면 120일 동안 사용 (SEC 차단으로 못 받는 날 대비)
+  const secSince = new Date(Date.now() - 120 * 86_400_000).toISOString().slice(0, 10);
   const sec = await pageAll<{ series_id: string; meta: Raw }>((a, b) =>
-    c.from("observations").select("series_id,meta").eq("source", "sec_fin").gte("observed_on", since).order("observed_on", { ascending: false }).range(a, b),
+    c.from("observations").select("series_id,meta").eq("source", "sec_fin").gte("observed_on", secSince).order("observed_on", { ascending: false }).range(a, b),
   );
   const seen = new Set<string>();
   const items: Item[] = [];
