@@ -12,8 +12,7 @@ const KEY = "mypb:watchlist:v1";
 const DEFAULT_STATE: WatchlistState = {
   version: 1,
   groups: [
-    { id: "default", name: "기본", tickers: ["005930", "000660", "NVDA"] },
-    { id: "us-tech", name: "미국 빅테크", tickers: ["AAPL", "MSFT"] },
+    { id: "default", name: "기본", tickers: ["005930", "000660", "005380"] },
   ],
   activeGroupId: "default",
 };

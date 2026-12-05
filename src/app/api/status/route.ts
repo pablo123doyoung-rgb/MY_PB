@@ -1,4 +1,5 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
+import { isAdmin } from "@/lib/server/admin-auth";
 import { db } from "@/lib/server/db";
 import { env } from "@/lib/server/env";
 import { COLLECTORS } from "@/lib/server/collectors";
@@ -9,7 +10,9 @@ export const dynamic = "force-dynamic";
  * 연동 상태 점검용. 키 값은 절대 내보내지 않고 "설정됨/안 됨"만 알려 줌.
  * 브라우저에서 /api/status 를 열어 확인.
  */
-export async function GET() {
+export async function GET(req: NextRequest) {
+  // 수집 오류 메시지에 요청 주소 등이 섞일 수 있어 관리자만
+  if (!isAdmin(req)) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const keys = {
     supabase: Boolean(env.supabaseUrl && env.supabaseSecret),
     cronSecret: Boolean(env.cronSecret),

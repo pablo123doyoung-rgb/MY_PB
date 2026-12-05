@@ -249,17 +249,17 @@ export const liveDataSource: DataSource = {
 
   async getNews(query = {}) {
     const [t, pk] = await Promise.all([today(), picks()]);
-    if (!t && !pk?.data?.length) return mockDataSource.getNews(query);
+    if (!t && !pk?.data?.length) return { data: [] as NewsItem[], meta: liveMeta(new Date().toISOString()) }; // 예시 뉴스는 절대 섞지 않음
     const date = t?.content?.date ?? "";
     const notes = (t?.content?.stockNotes ?? []).map((n, i) => noteToNews(n, date, i));
     const pickItems = (pk?.data ?? []).map(pickToNews);
     const tickers = query.tickers ?? (query.ticker ? [query.ticker] : undefined);
     if (tickers) {
       const mine = [...pickItems, ...notes].filter((n) => n.tickers.some((x) => tickers.includes(x)));
-      return mine.length ? { data: mine, meta: liveMeta(new Date().toISOString()) } : mockDataSource.getNews(query);
+      return mine.length ? { data: mine, meta: liveMeta(new Date().toISOString()) } : { data: [] as NewsItem[], meta: liveMeta(new Date().toISOString()) };
     }
     let list = [...pickItems, ...notes, ...(t?.official ?? []).map(officialToNews)];
-    if (!list.length) return mockDataSource.getNews(query);
+    if (!list.length) return { data: [] as NewsItem[], meta: liveMeta(new Date().toISOString()) };
     if (query.category && query.category !== "all") list = list.filter((n) => n.category === query.category);
     if (query.q?.trim()) {
       const q = query.q.trim().toLowerCase();

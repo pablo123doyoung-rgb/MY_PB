@@ -1,15 +1,20 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
-import { PriceCell } from "@/components/common/price-cell";
 import { useRouter } from "next/navigation";
 import { Search, X } from "lucide-react";
-import type { StockSummary } from "@/lib/types";
-import { stockService } from "@/lib/services";
-import { cn, fmtPriceBare } from "@/lib/utils";
-import { Change } from "@/components/common/primitives";
+import { cn } from "@/lib/utils";
+import { KR_UNIVERSE, type UniverseStock } from "@/lib/kr-universe";
 
-const POPULAR = ["삼성전자", "엔비디아", "SK하이닉스", "테슬라", "애플"];
+const POPULAR = ["삼성전자", "SK하이닉스", "현대차", "HD한국조선해양", "KB금융"];
+
+/** 매일 투자의견을 내는 국내 주요 종목에서만 찾는다 (예시 데이터 종목은 검색되지 않음) */
+function searchUniverse(q: string, limit: number): UniverseStock[] {
+  const k = q.trim().toLowerCase();
+  if (!k) return [];
+  const hit = KR_UNIVERSE.filter((s) => s.name.toLowerCase().includes(k) || s.ticker.includes(k) || s.sector.toLowerCase().includes(k));
+  return hit.sort((a, b) => Number(!a.name.toLowerCase().startsWith(k)) - Number(!b.name.toLowerCase().startsWith(k))).slice(0, limit);
+}
 
 /**
  * 국내외 종목 통합 검색 + 자동완성 (WAI-ARIA combobox 패턴).
@@ -19,7 +24,7 @@ export function GlobalSearch({ className, autoFocus, onNavigate }: { className?:
   const router = useRouter();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
-  const [results, setResults] = useState<StockSummary[]>([]);
+  const [results, setResults] = useState<UniverseStock[]>([]);
   const [loading, setLoading] = useState(false);
   const [active, setActive] = useState(-1);
   const listId = useId();
@@ -32,19 +37,10 @@ export function GlobalSearch({ className, autoFocus, onNavigate }: { className?:
       setLoading(false);
       return;
     }
-    let alive = true;
-    setLoading(true);
-    const t = setTimeout(() => {
-      stockService
-        .search(q, 7)
-        .then((r) => alive && (setResults(r), setActive(r.length ? 0 : -1)))
-        .catch(() => alive && setResults([]))
-        .finally(() => alive && setLoading(false));
-    }, 120);
-    return () => {
-      alive = false;
-      clearTimeout(t);
-    };
+    const r = searchUniverse(q, 8);
+    setResults(r);
+    setActive(r.length ? 0 : -1);
+    setLoading(false);
   }, [q]);
 
   useEffect(() => {
@@ -74,8 +70,8 @@ export function GlobalSearch({ className, autoFocus, onNavigate }: { className?:
   };
 
   const submit = () => {
-    if (active >= 0 && results[active]) go(`/stocks/${results[active].ticker}/`);
-    else if (q.trim()) go(`/stocks/?q=${encodeURIComponent(q.trim())}`);
+    if (active >= 0 && results[active]) go(`/pb/${results[active].ticker}/`);
+    else if (q.trim()) go(`/pb/?sector=${encodeURIComponent(q.trim())}`);
   };
 
   const showPanel = open;
@@ -112,7 +108,7 @@ export function GlobalSearch({ className, autoFocus, onNavigate }: { className?:
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
-          placeholder="종목명·티커 검색 (예: 삼성전자, NVDA)"
+          placeholder="종목명·종목코드 검색 (예: 삼성전자, 005930)"
           className="h-9 w-full rounded-md border border-line bg-surface-2 pl-9 pr-14 text-sm text-fg placeholder:text-fg-subtle focus:border-accent focus:bg-surface focus:outline-none focus:ring-2 focus:ring-accent/20"
         />
         {q ? (
@@ -142,7 +138,7 @@ export function GlobalSearch({ className, autoFocus, onNavigate }: { className?:
           ) : results.length === 0 ? (
             <div className="px-4 py-6 text-center">
               <p className="text-sm font-medium text-fg">‘{q}’와 일치하는 종목이 없습니다</p>
-              <p className="mt-1 text-xs text-fg-subtle">종목명, 영문명 또는 티커(예: 005930, AAPL)로 검색해 보세요.</p>
+              <p className="mt-1 text-xs text-fg-subtle">투자의견을 내는 국내 주요 종목 126개 안에서 찾습니다. 종목명이나 종목코드(예: 005930)로 검색해 보세요.</p>
             </div>
           ) : (
             <ul id={listId} role="listbox" aria-label="종목 검색 결과" className="max-h-[360px] overflow-y-auto py-1">
@@ -155,29 +151,20 @@ export function GlobalSearch({ className, autoFocus, onNavigate }: { className?:
                   onMouseEnter={() => setActive(i)}
                   onMouseDown={(e) => {
                     e.preventDefault();
-                    go(`/stocks/${r.ticker}/`);
+                    go(`/pb/${r.ticker}/`);
                   }}
                   className={cn("flex cursor-pointer items-center gap-3 px-3 py-2", i === active && "bg-surface-2")}
                 >
-                  <span className={cn("w-11 shrink-0 rounded-sm py-0.5 text-center text-[10px] font-semibold", r.country === "KR" ? "bg-surface-3 text-fg-muted" : "bg-accent-soft text-accent")}>
-                    {r.market}
-                  </span>
+
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-sm font-medium text-fg">{r.name}</span>
                     <span className="num block truncate text-2xs text-fg-subtle">
-                      {r.ticker} · {r.nameEn}
+                      {r.ticker} · {r.sector}
                     </span>
                   </span>
-                  <span className="text-right">
-                    <PriceCell s={r} />
-                  </span>
+                  <span className="text-2xs text-fg-subtle">투자의견 보기</span>
                 </li>
               ))}
-              <li className="border-t border-line">
-                <button onMouseDown={(e) => (e.preventDefault(), go(`/stocks/?q=${encodeURIComponent(q.trim())}`))} className="w-full px-3 py-2 text-left text-xs text-fg-muted hover:bg-surface-2">
-                  ‘{q}’ 전체 검색 결과 보기
-                </button>
-              </li>
             </ul>
           )}
         </div>

@@ -19,11 +19,11 @@ function MarketStrip() {
     <div className="bg-navy text-navy-fg">
       <div className="mx-auto flex h-8 max-w-[1440px] items-center gap-4 px-4 lg:px-6">
         <span className="hidden shrink-0 rounded-sm border border-white/15 px-1.5 text-[10px] font-medium text-navy-muted sm:inline">
-          {data && !data.meta.isDemo ? "매크로 지표 · 전일 기준" : "예시 시세"}
+          매크로 지표 · 전일 기준
         </span>
         <div className="flex min-w-0 flex-1 items-center gap-5 overflow-x-auto scrollbar-none text-xs">
-          {error ? (
-            <span className="text-navy-muted">시세를 불러오지 못했습니다</span>
+          {error || data?.meta.isDemo ? (
+            <span className="text-navy-muted">지표를 불러오지 못했습니다</span>
           ) : loading || !data
             ? Array.from({ length: 8 }).map((_, i) => <span key={i} className="h-3 w-24 shrink-0 rounded-sm bg-white/10" />)
             : data.data.map((it) => {

@@ -48,7 +48,7 @@ type Raw = Record<string, any>; // eslint-disable-line @typescript-eslint/no-exp
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const strs = (v: unknown, n: number) => (Array.isArray(v) ? v.map(str).filter(Boolean).slice(0, n) : []);
 const pos = (v: unknown): Position => (v === "accumulate" || v === "reduce" ? v : "hold");
-const BANNED = ["무조건", "수익 보장", "보장합니다", "사세요", "파세요", "매수하세요", "매도하세요", "지금 사", "지금 팔", "목표주가"];
+const BANNED = ["매수 관점", "매도 관점", "매수 권", "매도 권", "무조건", "수익 보장", "보장합니다", "사세요", "파세요", "매수하세요", "매도하세요", "지금 사", "지금 팔", "목표주가"];
 
 const SYSTEM = `당신은 개인투자자를 위한 PB "MY PB"의 섹터 담당 애널리스트입니다.
 한 섹터의 종목들을 같은 기준으로 비교해, 오늘 아침 기준 PB 포지션과 근거를 씁니다.

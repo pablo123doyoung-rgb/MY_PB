@@ -50,8 +50,10 @@ function pickHome<T extends { id: string }>(list: T[]) {
   return picked.length >= 4 ? picked : list.slice(0, 8);
 }
 
-export function IndicatorGrid() {
+export function IndicatorGrid({ all = false }: { all?: boolean }) {
   const { data, loading, error, reload } = useAsync(() => marketService.coreIndicators(), []);
+  // 실데이터를 못 받았을 때 예시 숫자를 보여 주지 않는다
+  if (data?.meta.isDemo) return <ErrorState error={new Error("지표를 불러오지 못했습니다")} onRetry={reload} />;
   return (
     <section aria-label="주요 시장 지표">
       <div className="overflow-hidden rounded-lg border border-line">
@@ -67,7 +69,7 @@ export function IndicatorGrid() {
                     <Skeleton className="h-3 w-12" />
                   </div>
                 ))
-              : pickHome(data.data).map((it) => (
+              : (all ? data.data : pickHome(data.data)).map((it) => (
                   <Link key={it.id} href="/market/" className="group contents">
                     <IndicatorTile it={it} className="transition-colors group-hover:bg-surface-2" />
                   </Link>
