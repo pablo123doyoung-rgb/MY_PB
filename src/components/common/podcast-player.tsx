@@ -77,7 +77,7 @@ export function PodcastPlayer({ p, compact = false }: { p: PodcastData; compact?
           {playing ? <Pause className="size-5 fill-current sm:size-6" /> : <Play className="ml-0.5 size-5 fill-current sm:size-6" />}
         </button>
         <div className="min-w-0 flex-1">
-          <p className="text-[12px] font-semibold text-navy-muted">오늘의 모닝 브리핑 듣기 · 지훈·서연</p>
+          <p className="text-[12px] font-semibold text-navy-muted">오늘의 모닝 브리핑 듣기 · 지훈 PB·서연 PB</p>
           <p className="truncate text-[15.5px] font-bold sm:text-[17px]">{p.title}</p>
           <div
             className="group mt-2 h-1.5 cursor-pointer rounded-full bg-white/15"
