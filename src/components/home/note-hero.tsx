@@ -5,6 +5,7 @@ import { ArrowRight } from "lucide-react";
 import { useAsync } from "@/hooks/use-async";
 import { cn, fmtDateLong } from "@/lib/utils";
 import type { MorningNote } from "@/components/report/note-view";
+import { PodcastPlayer, type PodcastData } from "@/components/common/podcast-player";
 
 const STANCE: Record<string, { label: string; cls: string }> = {
   very_positive: { label: "적극 우호", cls: "bg-up text-white" },
@@ -19,13 +20,15 @@ export function NoteHero() {
   const { data } = useAsync(async () => {
     const r = await fetch("/api/live/today", { cache: "no-store" });
     if (!r.ok) return null;
-    const j = (await r.json()) as { content?: { note?: MorningNote } | null };
-    return j.content?.note ?? null;
+    const j = (await r.json()) as { content?: { note?: MorningNote; podcast?: PodcastData } | null };
+    return j.content?.note ? { ...j.content.note, podcast: j.content.podcast?.date === j.content.note.date ? j.content.podcast : undefined } : null;
   }, []);
   if (!data) return null;
   const st = STANCE[data.marketCall.stance] ?? STANCE.neutral;
   const CONF = { high: "확신 높음", medium: "확신 보통", low: "확신 낮음" } as const;
   return (
+    <div className="space-y-3">
+    {data.podcast && <PodcastPlayer p={data.podcast} />}
     <section aria-label="오늘의 PB 모닝 노트" className="overflow-hidden rounded-xl border border-line-strong">
       <div className="grid md:grid-cols-[180px_minmax(0,1fr)]">
         {/* 오늘의 시장 판단 — 아침에 가장 먼저 확인할 한 단어 */}
@@ -86,5 +89,6 @@ export function NoteHero() {
         </Link>
       </div>
     </section>
+    </div>
   );
 }

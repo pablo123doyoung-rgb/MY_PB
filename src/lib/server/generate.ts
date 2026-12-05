@@ -408,8 +408,8 @@ export async function generateAndSave(opts: { date?: string; force?: boolean } =
 
   const generated = await generateDaily(date);
   // 같은 날 이미 만들어 둔 모닝 노트는 유지
-  const prev = (existing?.content ?? {}) as { note?: unknown; noteReview?: unknown };
-  const content = { ...generated, ...(prev.note ? { note: prev.note, noteReview: prev.noteReview } : {}) };
+  const prev = (existing?.content ?? {}) as { note?: unknown; noteReview?: unknown; podcast?: unknown };
+  const content = { ...generated, ...(prev.note ? { note: prev.note, noteReview: prev.noteReview } : {}), ...(prev.podcast ? { podcast: prev.podcast } : {}) };
   const clean = content.review.unverifiedNumbers.filter((u) => !u.startsWith("(삭제")).length === 0 && content.review.bannedPhrases.length === 0 && content.review.warnings.length === 0;
   const autoPublish = process.env.AUTO_PUBLISH === "true" && clean;
   const nowIso = new Date().toISOString();

@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       args:
-        description: "옵션: --no-force, --only=brief|note|stock, --all(전 섹터), --dry(섹터 고르기만), --sectors=반도체"
+        description: "옵션: --no-force, --only=brief|note|podcast|stock, --all(전 섹터), --dry(섹터 고르기만), --sectors=반도체"
         required: false
         default: ""
 
@@ -22,6 +22,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # 팟캐스트 mp3 변환용
+      - run: which ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
       - run: npx tsx scripts/morning.ts $ARGS
         env:
           ARGS: ${{ github.event.inputs.args }}

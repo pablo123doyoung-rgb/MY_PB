@@ -14,6 +14,7 @@ import {
 import { SkeletonLines } from "@/components/ui/skeleton";
 import { PositionBadge, type Position } from "@/components/pb/pb-views";
 import { NoteView, type MorningNote } from "./note-view";
+import { PodcastPlayer, type PodcastData } from "@/components/common/podcast-player";
 import type {
   Impact,
   Indicator,
@@ -185,6 +186,7 @@ export function MorningReport() {
   let n = 0;
 
   const note = (data.content as { note?: MorningNote } | null)?.note;
+  const podcast = (data.content as { podcast?: PodcastData } | null)?.podcast;
   if (note) {
     return (
       <article className="mx-auto max-w-[760px] pb-16">
@@ -199,6 +201,11 @@ export function MorningReport() {
             <p className="mt-3 text-[16.5px] leading-relaxed text-fg-muted">
               {note.oneLiner}
             </p>
+          )}
+          {podcast?.date === note.date && (
+            <div className="mt-5">
+              <PodcastPlayer p={podcast} />
+            </div>
           )}
         </header>
         <NoteView
