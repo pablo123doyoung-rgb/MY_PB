@@ -8,6 +8,7 @@ import { cn, fmtDate } from "@/lib/utils";
 import { EmptyState, ErrorState, Panel } from "@/components/common/primitives";
 import { SkeletonLines } from "@/components/ui/skeleton";
 import { PrivateQuote } from "./private-quote";
+import { TradingViewWidget } from "@/components/common/tradingview";
 import { quoteUrl } from "@/components/common/price-cell";
 import { KR_SECTORS } from "@/lib/kr-universe";
 
@@ -263,6 +264,7 @@ export function PBList() {
 /* ═══════════ 상세 ═══════════ */
 
 interface Fin {
+  currency?: "USD";
   period: string;
   basis: string;
   revenueQ: number | null;
@@ -277,7 +279,7 @@ interface Fin {
   debtRatio: number | null;
 }
 interface Detail {
-  meta: { ticker: string; name: string; sector: string } | null;
+  meta: { ticker: string; name: string; nameEn?: string; sector: string; market?: string; common?: string | null; desc?: string | null; core?: boolean } | null;
   latest: {
     date: string;
     position: Position;
@@ -304,16 +306,23 @@ const won = (v: number | null) => {
   return `${v.toLocaleString("ko-KR")}억`;
 };
 const pctTxt = (v: number | null) => (v === null ? "–" : `${v > 0 ? "+" : ""}${v}%`);
+/** 백만 달러 → $35.1B / $820M */
+const usd = (v: number | null) => (v === null ? "–" : Math.abs(v) >= 1000 ? `$${(v / 1000).toFixed(1)}B` : `$${Math.round(v)}M`);
+const MARKET_NAME: Record<string, string> = { KOSPI: "코스피", KOSDAQ: "코스닥", ETF: "국내 ETF", NASDAQ: "나스닥", US_ETF: "미국 ETF" };
 
 export function PBDetail({ ticker }: { ticker: string }) {
   const { data, loading, error, reload } = useAsync(() => getJson<Detail>(`/api/live/pb/${ticker}`), [ticker]);
   if (error) return <ErrorState error={error} onRetry={reload} />;
   if (loading || !data) return <SkeletonLines lines={12} />;
   const { meta, latest: l, fin } = data;
+  const isUS = meta?.market === "NASDAQ" || meta?.market === "US_ETF";
+  const isEtf = meta?.market === "ETF" || meta?.market === "US_ETF";
+  const backTab = meta?.core ? "core" : meta?.market === "NASDAQ" ? "nasdaq" : isEtf ? "etf" : "kospi";
+  const money = (v: number | null) => (fin?.currency === "USD" ? usd(v) : won(v));
 
   return (
     <div className="space-y-5">
-      <Link href="/pb" className="inline-flex items-center gap-1 text-xs text-fg-muted hover:text-fg">
+      <Link href={`/pb/?tab=${backTab}`} className="inline-flex items-center gap-1 text-xs text-fg-muted hover:text-fg">
         <ArrowLeft className="size-3.5" aria-hidden /> 투자의견 목록
       </Link>
 
@@ -321,13 +330,15 @@ export function PBDetail({ ticker }: { ticker: string }) {
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="text-xs text-fg-subtle">
-              {meta?.sector} · <span className="num">{ticker}</span>
+              {MARKET_NAME[meta?.market ?? "KOSPI"] ?? ""} · {meta?.sector} · <span className="num">{ticker}</span>
             </p>
             <h1 className="mt-0.5 text-2xl font-bold tracking-[-0.02em] text-fg">{meta?.name ?? ticker}</h1>
-            <a href={quoteUrl(ticker, "KR")} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-fg-muted hover:text-fg hover:underline">
+            {meta?.nameEn && <p className="text-xs text-fg-subtle">{meta.nameEn}</p>}
+            {meta?.desc && <p className="mt-1 text-[13px] text-fg-muted">{meta.desc}</p>}
+            <a href={isUS ? quoteUrl(ticker, "US") : quoteUrl(ticker, "KR")} target="_blank" rel="noopener noreferrer" className="mt-1 inline-flex items-center gap-1 text-xs font-medium text-fg-muted hover:text-fg hover:underline">
               현재가·차트 보기 <ExternalLink className="size-3" aria-hidden />
             </a>
-            <PrivateQuote ticker={ticker} />
+            {!isUS && <PrivateQuote ticker={ticker} />}
           </div>
           {l && (
             <div className="text-right">
@@ -347,7 +358,18 @@ export function PBDetail({ ticker }: { ticker: string }) {
         {l ? (
           <p className="mt-4 text-[17px] font-semibold leading-snug text-fg">{l.headline}</p>
         ) : (
-          <p className="mt-4 text-sm text-fg-muted">아직 이 종목의 투자의견이 없습니다. 매일 아침 새로 판단합니다.</p>
+          <p className="mt-4 text-sm text-fg-muted">
+            {meta?.common ? (
+              <>
+                우선주는 보통주 의견을 함께 참고하세요.{" "}
+                <Link href={`/pb/${meta.common}`} className="font-semibold text-fg underline">
+                  보통주 투자의견 보기
+                </Link>
+              </>
+            ) : (
+              "아직 이 종목의 투자의견이 없습니다. 새 공시·기사가 있거나 일주일마다 아침에 판단합니다."
+            )}
+          </p>
         )}
       </section>
 
@@ -387,14 +409,35 @@ export function PBDetail({ ticker }: { ticker: string }) {
         </div>
       )}
 
+      {isUS && (
+        <div className="overflow-hidden rounded-lg border border-line">
+          <TradingViewWidget
+            kind="symbol-overview"
+            height={320}
+            config={{
+              symbols: [[meta?.market === "NASDAQ" ? `NASDAQ:${ticker}` : ticker, `${meta?.market === "NASDAQ" ? `NASDAQ:${ticker}` : ticker}|1D`]],
+              chartOnly: false,
+              width: "100%",
+              height: 320,
+              showVolume: false,
+              scalePosition: "right",
+              scaleMode: "Normal",
+              chartType: "area",
+              dateRanges: ["1d|1", "1m|30", "3m|60", "12m|1D", "60m|1W"],
+              lineWidth: 2,
+            }}
+          />
+        </div>
+      )}
+
       {fin && (
         <Panel title="최근 실적" en={`${fin.period} · ${fin.basis}`}>
           <div className="grid grid-cols-2 gap-px overflow-hidden rounded-md bg-line text-center sm:grid-cols-4">
             {[
-              ["분기 매출", won(fin.revenueQ), `전년 같은 분기 ${pctTxt(fin.revenueYoY)}`],
-              ["분기 영업이익", won(fin.opQ), `전년 같은 분기 ${pctTxt(fin.opYoY)}`],
-              ["영업이익률", fin.opMargin === null ? "–" : `${fin.opMargin}%`, `분기 순이익 ${won(fin.netQ)}`],
-              ["부채비율", fin.debtRatio === null ? "–" : `${fin.debtRatio}%`, `누적 영업이익 ${pctTxt(fin.opCumYoY)}`],
+              ["분기 매출", money(fin.revenueQ), `전년 같은 분기 ${pctTxt(fin.revenueYoY)}`],
+              ["분기 영업이익", money(fin.opQ), `전년 같은 분기 ${pctTxt(fin.opYoY)}`],
+              ["영업이익률", fin.opMargin === null ? "–" : `${fin.opMargin}%`, `분기 순이익 ${money(fin.netQ)}`],
+              ...(fin.currency === "USD" ? [] : [["부채비율", fin.debtRatio === null ? "–" : `${fin.debtRatio}%`, `누적 영업이익 ${pctTxt(fin.opCumYoY)}`]]),
             ].map(([k, v, s]) => (
               <div key={k} className="bg-surface px-3 py-3">
                 <p className="text-2xs text-fg-subtle">{k}</p>

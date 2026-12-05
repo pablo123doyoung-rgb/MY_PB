@@ -18,7 +18,7 @@ export async function GET() {
     c.from("briefings").select("briefing_date,content,published_at").eq("status", "published").order("briefing_date", { ascending: false }).limit(1).maybeSingle(),
     loadKrMarket().catch(() => null),
     loadObservations(70).catch(() => []),
-    c.from("stock_verdicts").select("ticker,action,previous,reason,detail,created_at").gte("created_at", since5d).order("created_at", { ascending: false }).limit(2000),
+    c.from("stock_verdicts").select("ticker,action,previous,reason,detail,created_at").is("detail->>tier", null).gte("created_at", since5d).order("created_at", { ascending: false }).limit(2000),
     c
       .from("news_picks")
       .select("id,headline,comment,impact,importance,category,tickers,url,published_at")

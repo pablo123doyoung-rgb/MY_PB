@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { quoteUrl } from "@/components/common/price-cell";
-import { KR_UNIVERSE, universeByTicker, type UniverseStock } from "@/lib/kr-universe";
+import { searchListings, useListings, type ListingRow } from "@/hooks/use-listings";
 import { useEffect, useState } from "react";
 import { ExternalLink, FolderPlus, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useAsync } from "@/hooks/use-async";
@@ -17,13 +17,12 @@ import { SkeletonLines } from "@/components/ui/skeleton";
 
 function AddTicker({ onAdd, existing }: { onAdd: (t: string) => void; existing: string[] }) {
   const [q, setQ] = useState("");
-  // 투자의견을 내는 국내 주요 종목 안에서만 찾는다
-  const k = q.trim().toLowerCase();
-  const res: UniverseStock[] = k ? KR_UNIVERSE.filter((s) => s.name.toLowerCase().includes(k) || s.ticker.includes(k)).slice(0, 6) : [];
+  const listings = useListings();
+  const res = searchListings(listings, q, 6).map((r) => ({ ticker: r.t, name: r.n }));
   return (
     <div className="relative w-full sm:w-72">
       <Plus className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-fg-subtle" />
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="종목 추가 (이름·종목코드)" aria-label="관심종목 추가 검색" className="h-9 w-full rounded-md border border-line-strong bg-surface pl-8 pr-3 text-sm focus:border-accent focus:outline-none" />
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="종목·ETF 추가 (이름·코드)" aria-label="관심종목 추가 검색" className="h-9 w-full rounded-md border border-line-strong bg-surface pl-8 pr-3 text-sm focus:border-accent focus:outline-none" />
       {q.trim() && (
         <ul className="absolute left-0 right-0 top-[calc(100%+4px)] z-20 overflow-hidden rounded-md border border-line bg-surface shadow-lg">
           {res.length === 0 ? (
@@ -66,12 +65,16 @@ export function WatchlistView() {
 
   const group = wl.activeGroup;
   const tickers = mounted ? group.tickers : [];
-  const list = tickers.map((t) => universeByTicker.get(t)).filter((x): x is UniverseStock => Boolean(x));
+  const listings = useListings();
+  const list = tickers
+    .map((t) => listings.find((r) => r.t === t))
+    .filter((x): x is ListingRow => Boolean(x))
+    .map((r) => ({ ticker: r.t, name: r.n, sector: r.s, us: r.m === "NASDAQ" || r.m === "US_ETF" }));
   // 실제 PB 포지션 (오늘 아침 판단)
   const positions = useAsync(async () => {
-    const r = await fetch("/api/live/pb", { cache: "no-store" });
-    const j = (await r.json()) as { stocks: { ticker: string; position: Position }[] };
-    return Object.fromEntries(j.stocks.map((x) => [x.ticker, x.position])) as Record<string, Position>;
+    const r = await fetch("/api/live/views?market=ALL");
+    const j = (await r.json()) as { rows: { ticker: string; position: Position }[] };
+    return Object.fromEntries(j.rows.map((x) => [x.ticker, x.position])) as Record<string, Position>;
   }, []);
   const posCounts = list.reduce<Record<string, number>>((m, s) => {
     const p = positions.data?.[s.ticker];
@@ -175,7 +178,7 @@ export function WatchlistView() {
                           )}
                         </td>
                         <td className="py-2.5">
-                          <a href={quoteUrl(s.ticker, "KR")} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-fg-muted hover:text-fg hover:underline">
+                          <a href={quoteUrl(s.ticker, s.us ? "US" : "KR")} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-fg-muted hover:text-fg hover:underline">
                             현재가 <ExternalLink className="size-3" aria-hidden />
                           </a>
                         </td>

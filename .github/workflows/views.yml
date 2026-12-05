@@ -1,0 +1,40 @@
+name: Stock & ETF views (전 종목·나스닥·ETF 의견)
+
+# 매일 07:50 KST — 모닝 노트·핵심 종목 의견(07:05~) 뒤에 하우스 뷰를 받아 씀
+on:
+  schedule:
+    - cron: "50 22 * * *"
+  workflow_dispatch:
+    inputs:
+      args:
+        description: "옵션: --all, --dry, --markets=KOSPI,NASDAQ,ETF,US_ETF, --limit=50, --tickers=AAPL"
+        required: false
+        default: ""
+
+jobs:
+  views:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # 나스닥100 분기 실적 (SEC가 공용 서버 주소를 자주 막아 실패해도 계속)
+      - run: npx tsx scripts/collect.ts secfin || true
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          SEC_CONTACT_EMAIL: ${{ secrets.SEC_CONTACT_EMAIL }}
+      - run: npx tsx scripts/views.ts $ARGS
+        env:
+          ARGS: ${{ github.event.inputs.args }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          VIEWS_MODEL: ${{ vars.VIEWS_MODEL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_ALERT_CHAT_ID: ${{ secrets.TELEGRAM_ALERT_CHAT_ID }}

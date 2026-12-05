@@ -5,6 +5,7 @@ import { loadFinancials, loadKrMarket, loadUniverse, type FinSummary } from "./k
 import { claudeBatch, claudeConfigured, usageCost } from "./claude";
 import { llmJson } from "./llm";
 import { KEY_FILING } from "./morning-note";
+import { savePbLatest, type PbLatest } from "./pb-latest";
 import { buildMacroFacts, loadObservations } from "./market-data";
 
 /**
@@ -48,7 +49,7 @@ type Raw = Record<string, any>; // eslint-disable-line @typescript-eslint/no-exp
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const strs = (v: unknown, n: number) => (Array.isArray(v) ? v.map(str).filter(Boolean).slice(0, n) : []);
 const pos = (v: unknown): Position => (v === "accumulate" || v === "reduce" ? v : "hold");
-const BANNED = ["매수 관점", "매도 관점", "매수 권", "매도 권", "무조건", "수익 보장", "보장합니다", "사세요", "파세요", "매수하세요", "매도하세요", "지금 사", "지금 팔", "목표주가"];
+export const BANNED = ["매수 관점", "매도 관점", "매수 권", "매도 권", "무조건", "수익 보장", "보장합니다", "사세요", "파세요", "매수하세요", "매도하세요", "지금 사", "지금 팔", "목표주가"];
 
 const SYSTEM = `당신은 개인투자자를 위한 PB "MY PB"의 섹터 담당 애널리스트입니다.
 한 섹터의 종목들을 같은 기준으로 비교해, 오늘 아침 기준 PB 포지션과 근거를 씁니다.
@@ -79,7 +80,7 @@ const SYSTEM = `당신은 개인투자자를 위한 PB "MY PB"의 섹터 담당 
 function numbersIn(text: string) {
   return (text.match(/[-+]?\d[\d,]*(?:\.\d+)?/g) ?? []).map((t) => Math.abs(Number(t.replace(/,/g, "")))).filter(Number.isFinite);
 }
-function checker(input: string) {
+export function checker(input: string) {
   const pool = numbersIn(input);
   return (text: string) => {
     // "1조 2,345억" / "100조" 처럼 조 단위로 쓴 금액은 억원으로 바꿔서 확인 (입력 재무는 억원)
@@ -298,6 +299,24 @@ ${JSON.stringify(items.map(({ ticker, name, fin, filings, news, headlines }) => 
       await c.from("stock_verdicts").delete().in("ticker", tickers).gte("created_at", `${date}T00:00:00+09:00`);
       const { error } = await c.from("stock_verdicts").insert(rows);
       if (error) throw new Error(error.message);
+      await savePbLatest(
+        rows.map((r) => {
+          const d = r.detail as StockPB & SectorPB;
+          const isSec = (r.ticker as string).startsWith("SECTOR:");
+          return {
+            ticker: r.ticker as string,
+            name: isSec ? sector : d.name,
+            sector,
+            market: isSec ? "SECTOR" : "KR",
+            position: r.action as PbLatest["position"],
+            previous: (r.previous as string | null) ?? null,
+            headline: r.reason as string,
+            confidence: d.confidence,
+            date,
+            tier: "core",
+          } satisfies PbLatest;
+        }),
+      ).catch(() => 0);
     }
     results.stocks += rows.filter((r) => !(r.ticker as string).startsWith("SECTOR:")).length;
   };

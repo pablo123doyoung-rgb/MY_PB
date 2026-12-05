@@ -10,6 +10,7 @@ export async function GET() {
   const { data } = await c
     .from("stock_verdicts")
     .select("ticker,action,previous,reason,detail,created_at")
+    .is("detail->>tier", null)
     .gte("created_at", new Date(Date.now() - 5 * 86_400_000).toISOString())
     .order("created_at", { ascending: false })
     .limit(2000);

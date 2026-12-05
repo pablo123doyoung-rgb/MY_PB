@@ -4,17 +4,11 @@ import { useEffect, useId, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { KR_UNIVERSE, type UniverseStock } from "@/lib/kr-universe";
+import { MARKET_LABEL, searchListings, useListings, type ListingRow } from "@/hooks/use-listings";
 
-const POPULAR = ["삼성전자", "SK하이닉스", "현대차", "HD한국조선해양", "KB금융"];
+const POPULAR = ["삼성전자", "SK하이닉스", "엔비디아", "KODEX 200", "QQQ"];
 
-/** 매일 투자의견을 내는 국내 주요 종목에서만 찾는다 (예시 데이터 종목은 검색되지 않음) */
-function searchUniverse(q: string, limit: number): UniverseStock[] {
-  const k = q.trim().toLowerCase();
-  if (!k) return [];
-  const hit = KR_UNIVERSE.filter((s) => s.name.toLowerCase().includes(k) || s.ticker.includes(k) || s.sector.toLowerCase().includes(k));
-  return hit.sort((a, b) => Number(!a.name.toLowerCase().startsWith(k)) - Number(!b.name.toLowerCase().startsWith(k))).slice(0, limit);
-}
+
 
 /**
  * 국내외 종목 통합 검색 + 자동완성 (WAI-ARIA combobox 패턴).
@@ -24,7 +18,8 @@ export function GlobalSearch({ className, autoFocus, onNavigate }: { className?:
   const router = useRouter();
   const [q, setQ] = useState("");
   const [open, setOpen] = useState(false);
-  const [results, setResults] = useState<UniverseStock[]>([]);
+  const [results, setResults] = useState<ListingRow[]>([]);
+  const listings = useListings();
   const [loading, setLoading] = useState(false);
   const [active, setActive] = useState(-1);
   const listId = useId();
@@ -37,11 +32,11 @@ export function GlobalSearch({ className, autoFocus, onNavigate }: { className?:
       setLoading(false);
       return;
     }
-    const r = searchUniverse(q, 8);
+    const r = searchListings(listings, q, 8);
     setResults(r);
     setActive(r.length ? 0 : -1);
     setLoading(false);
-  }, [q]);
+  }, [q, listings]);
 
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -70,8 +65,8 @@ export function GlobalSearch({ className, autoFocus, onNavigate }: { className?:
   };
 
   const submit = () => {
-    if (active >= 0 && results[active]) go(`/pb/${results[active].ticker}/`);
-    else if (q.trim()) go(`/pb/?sector=${encodeURIComponent(q.trim())}`);
+    if (active >= 0 && results[active]) go(`/pb/${results[active].t}/`);
+    else if (q.trim()) go(`/pb/?tab=kospi&q=${encodeURIComponent(q.trim())}`);
   };
 
   const showPanel = open;
@@ -108,7 +103,7 @@ export function GlobalSearch({ className, autoFocus, onNavigate }: { className?:
           aria-controls={listId}
           aria-autocomplete="list"
           aria-activedescendant={active >= 0 ? `${listId}-${active}` : undefined}
-          placeholder="종목명·종목코드 검색 (예: 삼성전자, 005930)"
+          placeholder="종목·ETF 검색 (예: 삼성전자, 엔비디아, KODEX)"
           className="h-9 w-full rounded-md border border-line bg-surface-2 pl-9 pr-14 text-sm text-fg placeholder:text-fg-subtle focus:border-accent focus:bg-surface focus:outline-none focus:ring-2 focus:ring-accent/20"
         />
         {q ? (
@@ -138,31 +133,32 @@ export function GlobalSearch({ className, autoFocus, onNavigate }: { className?:
           ) : results.length === 0 ? (
             <div className="px-4 py-6 text-center">
               <p className="text-sm font-medium text-fg">‘{q}’와 일치하는 종목이 없습니다</p>
-              <p className="mt-1 text-xs text-fg-subtle">투자의견을 내는 국내 주요 종목 126개 안에서 찾습니다. 종목명이나 종목코드(예: 005930)로 검색해 보세요.</p>
+              <p className="mt-1 text-xs text-fg-subtle">코스피 전 종목, 나스닥100, 국내·미국 주요 ETF에서 찾습니다. 이름이나 종목코드·티커로 검색해 보세요.</p>
             </div>
           ) : (
             <ul id={listId} role="listbox" aria-label="종목 검색 결과" className="max-h-[360px] overflow-y-auto py-1">
               {results.map((r, i) => (
                 <li
-                  key={r.ticker}
+                  key={r.t}
                   id={`${listId}-${i}`}
                   role="option"
                   aria-selected={i === active}
                   onMouseEnter={() => setActive(i)}
                   onMouseDown={(e) => {
                     e.preventDefault();
-                    go(`/pb/${r.ticker}/`);
+                    go(`/pb/${r.t}/`);
                   }}
                   className={cn("flex cursor-pointer items-center gap-3 px-3 py-2", i === active && "bg-surface-2")}
                 >
 
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-medium text-fg">{r.name}</span>
+                    <span className="block truncate text-sm font-medium text-fg">{r.n}</span>
                     <span className="num block truncate text-2xs text-fg-subtle">
-                      {r.ticker} · {r.sector}
+                      {r.t}
+                      {r.e ? ` · ${r.e}` : ""} · {r.s}
                     </span>
                   </span>
-                  <span className="text-2xs text-fg-subtle">투자의견 보기</span>
+                  <span className="shrink-0 rounded-sm bg-surface-2 px-1.5 py-0.5 text-[10.5px] font-semibold text-fg-muted">{MARKET_LABEL[r.m]}</span>
                 </li>
               ))}
             </ul>

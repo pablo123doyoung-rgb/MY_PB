@@ -211,7 +211,8 @@ async function runDartFin(all: boolean) {
       if (!s.dart) warnings.push(`${s.name}(${s.ticker}) DART 미확인`);
       return Boolean(s.dart);
     });
-    const universe = [...core];
+    const started = Date.now();
+    const universe = all ? [] as typeof core : [...core];
     if (all) {
       // 코스피 전 종목 (krlist가 채운 고유번호 사용, 우선주 제외)
       const { db } = await import("../db");
@@ -227,9 +228,21 @@ async function runDartFin(all: boolean) {
         }
         if ((data ?? []).length < 1000) break;
       }
+      // 최근 10일 안에 이미 확인한 종목은 건너뛰고, 한 번에 400종목씩 (Vercel 300초 제한)
+      if (c) {
+        const checked = new Set<string>();
+        for (let from = 0; from < 6000; from += 1000) {
+          const { data } = await c.from("observations").select("series_id").eq("source", "dartfin_checked").gte("observed_on", kstDate(-10)).range(from, from + 999);
+          for (const r of data ?? []) checked.add(r.series_id);
+          if ((data ?? []).length < 1000) break;
+        }
+        const rest = universe.filter((s) => !checked.has(s.ticker) && !KR_UNIVERSE.some((k) => k.ticker === s.ticker));
+        universe.length = 0;
+        universe.push(...rest.slice(0, 400));
+      }
     }
 
-    const rows: ObservationRow[] = core.map((s) => ({
+    const rows: ObservationRow[] = (all ? [] : core).map((s) => ({
       source: "kr_universe",
       series_id: s.ticker,
       observed_on: today,
@@ -245,6 +258,7 @@ async function runDartFin(all: boolean) {
 
     const byCorp = new Map(universe.map((s) => [s.dart!.corp, s.ticker]));
     const done = new Set<string>();
+    const attempted = new Set<string>();
     for (const [year, reprt] of reportCandidates()) {
       const pending = universe.filter((s) => !done.has(s.ticker));
       // 한 번에 많이 묶으면 DART 응답이 느려져 시간 초과 → 20개씩, 4개 요청 동시에
@@ -268,6 +282,7 @@ async function runDartFin(all: boolean) {
             undefined,
             60_000,
           );
+          if (data.status === "000" || data.status === "013") for (const x of chunk) attempted.add(x.ticker);
           if (data.status === "013") return;
           if (data.status !== "000")
             throw new Error(`${data.status} ${data.message}`);
@@ -316,8 +331,14 @@ async function runDartFin(all: boolean) {
           );
         }
       };
-      for (let i = 0; i < chunks.length; i += 4)
+      for (let i = 0; i < chunks.length; i += 4) {
+        if (all && Date.now() - started > 230_000) break;
         await Promise.all(chunks.slice(i, i + 4).map(fetchChunk));
+      }
+    }
+    if (all) {
+      // 재무를 찾은 종목은 '확인함'으로 표시해 다음 실행에서 나머지를 이어서 받음
+      for (const t of new Set([...done, ...attempted])) rows.push({ source: "dartfin_checked", series_id: t, observed_on: today, value: 1, unit: null, meta: {} });
     }
     // 같은 계정이 두 번 오는 경우(예: 손익계산서·포괄손익계산서의 순이익)가 있어 첫 번째만 남김
     const seen = new Set<string>();

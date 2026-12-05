@@ -27,6 +27,22 @@
     {
       "path": "/api/cron/collect?job=krprice",
       "schedule": "20 4 * * *"
+    },
+    {
+      "path": "/api/cron/collect?job=krlist,kretf",
+      "schedule": "30 15 * * *"
+    },
+    {
+      "path": "/api/cron/collect?job=dartfinall",
+      "schedule": "10 16 * * *"
+    },
+    {
+      "path": "/api/cron/collect?job=dartfinall",
+      "schedule": "10 17 * * *"
+    },
+    {
+      "path": "/api/cron/collect?job=dartfinall",
+      "schedule": "10 18 * * *"
     }
   ]
 }
